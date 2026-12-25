@@ -1,0 +1,26 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+
+const isEn = Astro.url.pathname.startsWith('/en/');
+const legalHref = isEn ? '/en/legal/' : '/legal/';
+const linkText = isEn ? 'IP & licenses' : 'Propriété intellectuelle et licences';
+const notice = isEn
+  ? 'Active Directory, Windows, Windows Server, WSUS and AD CS are trademarks or product names of the Microsoft group of companies; Samba is a trademark of the Software Freedom Conservancy. CNDS is not affiliated with, nor sponsored or approved by, Microsoft, the Samba Team or the Software Freedom Conservancy.'
+  : "Active Directory, Windows, Windows Server, WSUS et AD CS sont des marques ou noms de produits du Microsoft group of companies ; Samba est une marque de la Software Freedom Conservancy. CNDS n'est ni affilié à, ni parrainé ou approuvé par, Microsoft, la Samba Team ou la Software Freedom Conservancy.";
+---
+
+<Default />
+<p class="cnds-legal-notice">
+  {notice} <a href={legalHref}>{linkText}</a>.
+</p>
+
+<style>
+  .cnds-legal-notice {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--sl-color-gray-5);
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+    line-height: 1.5;
+  }
+</style>

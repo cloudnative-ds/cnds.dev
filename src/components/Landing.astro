@@ -1,0 +1,800 @@
+---
+/*
+ * CNDS — page d'accueil (brouillon).
+ *
+ * Page autonome : elle n'utilise PAS le layout Starlight, elle apporte son HTML et son CSS.
+ *
+ * À PRÉVOIR CÔTÉ INTÉGRATION
+ * - La route "/" est aujourd'hui servie par src/content/docs/index.md (Starlight).
+ *   Deux pages ne peuvent pas répondre à "/" : il faut déplacer ce doc-index
+ *   (par exemple vers /docs/) avant de déposer ce fichier.
+ * - Miroir anglais : dupliquer ce fichier en src/pages/en/index.astro et traduire
+ *   l'objet `t` ci-dessous. Tout le texte visible passe par `t`, rien n'est écrit dans le balisage.
+ * - Polices : paquets @fontsource, auto-hébergés, compatibles GitHub Pages.
+ *     npm i @fontsource-variable/space-grotesk @fontsource-variable/jetbrains-mono @fontsource/ibm-plex-sans
+ *
+ * À VÉRIFIER AVANT PUBLICATION
+ * - GITHUB_URL et BENCH_URL ci-dessous.
+ * - Le YAML `yamlDoc` reprend l'exemple multi-zone fourni (champs réels du CRD SambaDomain),
+ *   remis en style bloc pour tenir dans la colonne. Les noms de pods de la scène suivent la
+ *   convention <domaine>-dc-<jeu>-<index> ; à confirmer.
+ */
+import '@fontsource-variable/space-grotesk/wght.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
+import '@fontsource/ibm-plex-sans/latin-400.css';
+import '@fontsource/ibm-plex-sans/latin-500.css';
+import '@fontsource/ibm-plex-sans/latin-600.css';
+
+interface Props { t: Record<string, any>; }
+const { t } = Astro.props;
+const GITHUB_URL = 'https://github.com/cloudnative-ds/cnds';
+const BENCH_URL = `${t.base}/benchmark/`;
+
+
+/*
+ * Le SambaDomain du hero, ligne par ligne. Chaque ligne porte l'instant T (en secondes) où elle
+ * apparaît dans la séquence ; `swap` remplace une valeur en cours de route, `flash` la surligne.
+ * C'est le même document que lit le bloc de code de la section « fonctionnement ».
+ */
+type YLine = { s: string; t: number; swap?: [string, number]; flash?: number };
+const yamlDoc: YLine[] = [
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 0 },
+  { s: 'kind: SambaDomain', t: 0 },
+  { s: 'metadata:', t: 0 },
+  { s: '  name: corp', t: 0 },
+  { s: '  namespace: ad', t: 0 },
+  { s: 'spec:', t: 0 },
+  { s: '  realm: CORP.COMPANY.ORG', t: 0 },
+  { s: '  netbiosName: CORP', t: 0 },
+  { s: '  management: Managed', t: 0 },
+  { s: '  security:', t: 0 },
+  { s: '    profile: Hardened', t: 0, flash: 10.895 },
+  { s: '  dcs:', t: 0.6 },
+  { s: '    - name: zone-a', t: 0.7 },
+  { s: '      count: 2', t: 0.8, swap: ['1', 3.2] },
+  { s: '      placement:', t: 0.9 },
+  { s: '        nodeSelector:', t: 0.9 },
+  { s: '          topology.kubernetes.io/zone: dataroom-a', t: 0.9 },
+  { s: '      roles: [pdc]', t: 6.75, flash: 6.75 },
+  { s: '    - name: zone-b', t: 4.2 },
+  { s: '      count: 1', t: 4.3 },
+  { s: '      placement:', t: 4.4 },
+  { s: '        nodeSelector:', t: 4.4 },
+  { s: '          topology.kubernetes.io/zone: dataroom-b', t: 4.4 },
+  { s: '      roles: [schema]', t: 6.75, flash: 6.75 },
+  { s: '---', t: 13 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 13.053 },
+  { s: 'kind: SambaRadius', t: 13.107 },
+  { s: 'metadata:', t: 13.161 },
+  { s: '  name: wifi-8021x', t: 13.234 },
+  { s: 'spec:', t: 13.32 },
+  { s: '  domainRef:', t: 13.404 },
+  { s: '    name: corp', t: 13.488 },
+  { s: '  methods: [eap-tls]', t: 13.572 },
+  { s: '  tls:', t: 13.658 },
+  { s: '    issuerRef:', t: 13.742 },
+  { s: '      name: corp-radius-ca', t: 13.826 },
+  { s: '  clients:', t: 13.911 },
+  { s: '    - name: switch-core', t: 13.995 },
+  { s: '      subnet: 10.20.0.0/16', t: 14.081 },
+  { s: '      secretRef:', t: 14.165 },
+  { s: '        name: nas-shared-secret', t: 14.249 },
+  { s: '  serviceType: LoadBalancer', t: 14.333 },
+  { s: '---', t: 18.25 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 18.338 },
+  { s: 'kind: SambaFileServer', t: 18.425 },
+  { s: 'metadata:', t: 18.513 },
+  { s: '  name: files-corp', t: 18.666 },
+  { s: 'spec:', t: 18.852 },
+  { s: '  domainRef:', t: 19.038 },
+  { s: '    name: corp', t: 19.224 },
+  { s: '  replicas: 2', t: 19.41 },
+  { s: '  shares:', t: 19.596 },
+  { s: '    - name: profiles', t: 19.782 },
+  { s: '      storage:', t: 19.968 },
+  { s: '        storageClassName: ceph-rbd', t: 20.154 },
+  { s: '        size: 200Gi', t: 20.34 },
+  { s: '      readWriteGroups:', t: 20.525 },
+  { s: '        - name: Domain Users', t: 20.711 },
+  { s: '---', t: 23.5 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 23.685 },
+  { s: 'kind: SambaGroupPolicy', t: 23.871 },
+  { s: 'metadata:', t: 24.056 },
+  { s: '  name: workstation-baseline', t: 24.303 },
+  { s: 'spec:', t: 24.581 },
+  { s: '  domainRef:', t: 24.859 },
+  { s: '    name: corp', t: 25.136 },
+  { s: '  displayName: Workstation Baseline', t: 25.415 },
+  { s: '  registry:', t: 25.694 },
+  { s: '    configMapRef:', t: 25.971 },
+  { s: '      name: gpo-baseline', t: 26.248 },
+  { s: '  links:', t: 26.527 },
+  { s: '    - domainRoot: true', t: 26.804 },
+  { s: '---', t: 28.75 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 28.984 },
+  { s: 'kind: SambaComputer', t: 29.22 },
+  { s: 'metadata:', t: 29.456 },
+  { s: '  name: desktop-bt9p6hv', t: 29.58 },
+  { s: 'spec:', t: 29.651 },
+  { s: '  domainRef:', t: 29.722 },
+  { s: '    name: corp', t: 29.792 },
+  { s: '  name: DESKTOP-BT9P6HV', t: 29.862 },
+  { s: '  ouRef:', t: 29.933 },
+  { s: '    name: workstations', t: 30.004 },
+  { s: '  odjBlobSecretName: desktop-bt9p6hv-odj', t: 30.074 },
+  { s: '---', t: 34 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 34.085 },
+  { s: 'kind: SambaCertEnrollment', t: 34.17 },
+  { s: 'metadata:', t: 34.254 },
+  { s: '  name: pki-corp', t: 34.425 },
+  { s: 'spec:', t: 34.637 },
+  { s: '  domainRef:', t: 34.851 },
+  { s: '    name: corp', t: 35.064 },
+  { s: '  autoenroll: true', t: 35.276 },
+  { s: '  publishCA: true', t: 35.49 },
+  { s: '  certValiditySeconds: 31536000', t: 35.703 },
+  { s: '  templates:', t: 35.915 },
+  { s: '    - name: Machine', t: 36.128 },
+  { s: '      role: machine-tls', t: 36.34 },
+  { s: '    - name: User', t: 36.554 },
+  { s: '      role: user-auth', t: 36.767 },
+  { s: '---', t: 39.25 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 39.456 },
+  { s: 'kind: SambaFederation', t: 39.662 },
+  { s: 'metadata:', t: 39.866 },
+  { s: '  name: idp-bridge', t: 40.118 },
+  { s: 'spec:', t: 40.392 },
+  { s: '  realm: CORP.COMPANY.ORG', t: 40.665 },
+  { s: '  usersDN: CN=Users,DC=corp,DC=company,DC=org', t: 40.939 },
+  { s: '  serviceAccountRef:', t: 41.213 },
+  { s: '    name: federation-svc', t: 41.488 },
+  { s: '  target:', t: 41.761 },
+  { s: '    type: oidc', t: 42.036 },
+  { s: '    providerConfigRef:', t: 42.309 },
+  { s: '      name: keycloak-corp', t: 42.582 },
+  { s: '---', t: 44.5 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 44.731 },
+  { s: 'kind: SambaDomainRO', t: 44.961 },
+  { s: 'metadata:', t: 45.191 },
+  { s: '  name: branch-paris', t: 45.295 },
+  { s: 'spec:', t: 45.335 },
+  { s: '  source:', t: 45.375 },
+  { s: '    realm: CORP.COMPANY.ORG', t: 45.414 },
+  { s: '    netbiosName: CORP', t: 45.453 },
+  { s: '    dcAddresses: [10.0.0.10]', t: 45.493 },
+  { s: '  functionalLevel: "2016"', t: 45.532 },
+  { s: '  count: 1', t: 45.571 },
+  { s: '  placement:', t: 45.612 },
+  { s: '    nodeSelector:', t: 45.651 },
+  { s: '      topology.kubernetes.io/zone: branch-paris', t: 45.691 },
+  { s: '---', t: 49.75 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 49.797 },
+  { s: 'kind: UpdateServer', t: 49.843 },
+  { s: 'metadata:', t: 49.89 },
+  { s: '  name: wsus-corp', t: 49.979 },
+  { s: 'spec:', t: 50.088 },
+  { s: '  products:', t: 50.197 },
+  { s: '    - Windows 11', t: 50.306 },
+  { s: '    - Windows Server 2025', t: 50.415 },
+  { s: '  classifications:', t: 50.524 },
+  { s: '    - Security Updates', t: 50.633 },
+  { s: '    - Critical Updates', t: 50.743 },
+  { s: '  requireSignature: true', t: 50.852 },
+  { s: '  schedule: "0 2 * * *"', t: 50.961 },
+  { s: '---', t: 55 },
+  { s: 'apiVersion: cnds.dev/v1alpha1', t: 55.098 },
+  { s: 'kind: UpdateApproval', t: 55.197 },
+  { s: 'metadata:', t: 55.295 },
+  { s: '  name: ring-canary', t: 55.373 },
+  { s: 'spec:', t: 55.44 },
+  { s: '  serverRef:', t: 55.507 },
+  { s: '    name: wsus-corp', t: 55.575 },
+  { s: '  targets:', t: 55.642 },
+  { s: '    - targetGroup: canary', t: 55.709 },
+  { s: '  autoApprove:', t: 55.776 },
+  { s: '    classifications:', t: 55.843 },
+  { s: '      - Critical Updates', t: 55.91 },
+];
+const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+// Redraw : chaque ressource (SambaDomain, puis chaque bloc « --- ») remplace la précédente. Une ligne reste
+// affichée jusqu'au début de la ressource suivante (le prochain « --- »), puis disparaît et laisse la place.
+const nextDoc = (i: number) => { for (let j = i + 1; j < yamlDoc.length; j++) if (yamlDoc[j].s === '---') return yamlDoc[j].t; return Infinity; };
+const yamlHtml = yamlDoc
+  .map(({ s, t, swap, flash }, i) => {
+    const until = nextDoc(i);
+    const m = s.match(/^(\s*(?:- )?)([\w./-]+:)(.*)$/);
+    let body = m ? `${m[1]}<span class="k">${esc(m[2])}</span><span class="v">${esc(m[3])}</span>` : `<span class="v">${esc(s)}</span>`;
+    if (swap) {
+      const now = s.split(': ')[1];
+      body = body.replace(`> ${now}<`, `> <span class="swap"><span class="old early" data-t="${t}" data-until="${swap[1]}">${swap[0]}</span><span class="new" data-t="${swap[1]}" data-flash="${swap[1]}">${now}</span></span><`);
+    }
+    const u = until === Infinity ? '' : ` data-until="${until}"`;
+    return `<span class="yl" data-t="${t}"${u}${flash ? ` data-flash="${flash}"` : ''}>${body}\n</span>`;
+  })
+  .join('');
+// Bloc de code STATIQUE de la section « Vous déclarez » : seulement le SambaDomain (avant le premier « --- »),
+// pas les 9 CRD de l'animation du hero.
+const firstDoc = yamlDoc.findIndex((l) => l.s === '---');
+const yamlPlain = yamlDoc.slice(0, firstDoc === -1 ? yamlDoc.length : firstDoc).map((l) => l.s).join('\n');
+
+// La scène : un seul monde SVG. La caméra (viewBox) et l'apparition de chaque élément (data-t)
+// sont calculées par render(T) dans le script en bas de page. Marqué @@clé@@ : texte tiré de t.scene.
+const sceneRaw = `<svg viewBox="40 90 3120 1600" fill="none" aria-hidden="true" style="--u:3.08"><rect class="cluster" x="300" y="510" width="1940" height="980" rx="22" data-t="0.1"></rect><text class="lab zl early" x="700" y="560" text-anchor="start" data-t="0.1" data-until="10.5">@@cluster@@</text><text class="lab zl early" x="470" y="560" text-anchor="start" data-t="10.895" data-until="17.405">@@cluster@@</text><text class="lab zl" x="320" y="560" text-anchor="start" data-t="17.405">@@cluster@@</text><g data-t="0.2" data-pop><polygon class="root" points="1120,606 1156,623.3 1164.8,662.2 1140,693.4 1100,693.4 1075.2,662.2 1084,623.3"></polygon></g><text class="lab mono" x="1184" y="594" text-anchor="start" data-t="0.4">CORP.COMPANY.ORG</text><text class="lab mono strong" x="1184" y="594" text-anchor="start" data-t="0.4" dy="1.4em">SambaDomain</text><path class="ln " pathLength="1" d="M1120 694 V808 M550 808 H1570 M550 808 V840" data-t="0.9" data-draw></path><g data-t="1.4" data-pop><rect class="pod" x="480" y="840" width="140" height="64" rx="12"></rect></g><text class="lab mono w13 early" x="550" y="872" text-anchor="middle" data-t="1.4" data-until="10.5" dy="0.35em">corp-zone-a-0</text><text class="lab strong w26" x="550" y="872" text-anchor="middle" data-t="10.5" dy="0.35em">DC</text><rect class="zone" x="350" y="760" width="740" height="450" rx="16" data-t="3.2"></rect><text class="lab zl" x="372" y="796" text-anchor="start" data-t="3.2">dataroom-a</text><path class="ln " pathLength="1" d="M890 808 V840" data-t="3.5" data-draw></path><g data-t="3.7" data-pop><rect class="pod" x="820" y="840" width="140" height="64" rx="12"></rect></g><text class="lab mono w13 early" x="890" y="872" text-anchor="middle" data-t="3.7" data-until="10.5" dy="0.35em">corp-zone-a-1</text><text class="lab strong w26" x="890" y="872" text-anchor="middle" data-t="10.5" dy="0.35em">DC</text><rect class="zone" x="1200" y="760" width="740" height="450" rx="16" data-t="4.2"></rect><text class="lab zl" x="1222" y="796" text-anchor="start" data-t="4.2">dataroom-b</text><path class="ln " pathLength="1" d="M1570 808 V840" data-t="4.4" data-draw></path><g data-t="4.7" data-pop><rect class="pod" x="1500" y="840" width="140" height="64" rx="12"></rect></g><text class="lab mono w13 early" x="1570" y="872" text-anchor="middle" data-t="4.7" data-until="10.5" dy="0.35em">corp-zone-b-0</text><text class="lab strong w26" x="1570" y="872" text-anchor="middle" data-t="10.5" dy="0.35em">DC</text><g class="role" data-t="5" data-until="30.944" data-x0="468" data-x1="1514"><rect class="chip" x="0" y="930" width="60" height="24" rx="7"></rect><text class="lab mono onblue w13" x="30" y="942" text-anchor="middle" dy="0.35em">schema</text></g><g class="role" data-t="5.1" data-until="30.944" data-x0="532" data-x1="840"><rect class="chip" x="0" y="930" width="36" height="24" rx="7"></rect><text class="lab mono onblue w13" x="18" y="942" text-anchor="middle" dy="0.35em">rid</text></g><g class="role" data-t="5.2" data-until="30.944" data-x0="572" data-x1="880"><rect class="chip" x="0" y="930" width="60" height="24" rx="7"></rect><text class="lab mono onblue w13" x="30" y="942" text-anchor="middle" dy="0.35em">fordns</text></g><g class="role" data-t="5.3" data-until="30.944" data-x0="834" data-x1="510"><rect class="chip" x="0" y="930" width="60" height="24" rx="7"></rect><text class="lab mono onblue w13" x="30" y="942" text-anchor="middle" dy="0.35em">naming</text></g><g class="role" data-t="5.4" data-until="30.944" data-x0="898" data-x1="1562"><rect class="chip" x="0" y="930" width="48" height="24" rx="7"></rect><text class="lab mono onblue w13" x="24" y="942" text-anchor="middle" dy="0.35em">infra</text></g><g class="role" data-t="5.5" data-until="30.944" data-x0="1518" data-x1="466"><rect class="chip" x="0" y="930" width="40" height="24" rx="7"></rect><text class="lab mono onblue w13" x="20" y="942" text-anchor="middle" dy="0.35em">pdc</text></g><g class="role" data-t="5.6" data-until="30.944" data-x0="1562" data-x1="574"><rect class="chip" x="0" y="930" width="60" height="24" rx="7"></rect><text class="lab mono onblue w13" x="30" y="942" text-anchor="middle" dy="0.35em">domdns</text></g><path class="ln repl" pathLength="1" d="M620 872 H820" data-t="5.7" data-draw></path><path class="ln repl" pathLength="1" d="M960 872 H1500" data-t="5.7" data-draw></path><circle class="pulse" r="7" cy="872" data-pulse data-t="6" data-x1="960" data-x2="1500"></circle><g data-t="10.895" data-pop><g transform="translate(992 556) scale(0.9)"><path d="M25.5 29 V24.5 A6.5 6.5 0 0 1 38.5 24.5 V29" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round"></path><rect x="20.5" y="28" width="23" height="18" rx="3.5" fill="#F6F7F9"></rect><circle cx="32" cy="35.5" r="2.6" fill="#16263F"></circle><path d="M32 36 V41" stroke="#16263F" stroke-width="2.5" stroke-linecap="round"></path></g></g><text class="lab  early" x="984" y="596" text-anchor="end" data-t="10.895" data-until="33.294">@@hardenedLong@@</text><text class="lab strong" x="984" y="596" text-anchor="end" data-t="33.294">Hardened</text><path class="ln " pathLength="1" d="M1120 1490 V1560" data-t="11.289" data-draw></path><g data-t="11.553" data-pop><rect class="pod" x="920" y="1560" width="400" height="56" rx="12"></rect></g><text class="lab w24" x="1120" y="1588" text-anchor="middle" data-t="11.553" dy="0.35em">@@switch@@</text><path class="ln " pathLength="1" d="M970 1616 V1680" data-t="12.211" data-draw></path><g data-t="12.474" data-pop><g transform="translate(936 1680) scale(1.05)"><rect x="17" y="18" width="30" height="20" rx="3" fill="#F6F7F9"></rect><path d="M32 38 V44 M24.5 45 H39.5" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round"></path></g></g><path class="ln " pathLength="1" d="M1120 1616 V1680" data-t="12.408" data-draw></path><g data-t="12.672" data-pop><g transform="translate(1086 1680) scale(1.05)"><rect x="17" y="18" width="30" height="20" rx="3" fill="#F6F7F9"></rect><path d="M32 38 V44 M24.5 45 H39.5" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round"></path></g></g><path class="ln " pathLength="1" d="M1270 1616 V1680" data-t="12.605" data-draw></path><g data-t="12.868" data-pop><g transform="translate(1236 1680) scale(1.05)"><rect x="17" y="18" width="30" height="20" rx="3" fill="#F6F7F9"></rect><path d="M32 38 V44 M24.5 45 H39.5" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round"></path></g></g><text class="lab sub" x="1120" y="1752" text-anchor="middle" data-t="12.737" dy="1.1em">@@clients@@</text><g data-t="13.178" data-pop><g transform="translate(1375 1020) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><path d="M18.5 27.5 A19 19 0 0 1 45.5 27.5 M24.5 34.5 A10.5 10.5 0 0 1 39.5 34.5" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round"></path><circle cx="32" cy="42" r="3.5" fill="#F6F7F9"></circle></g></g></g><text class="lab mono" x="1420" y="1113" text-anchor="middle" data-t="13.178" dy="1.1em">SambaRadius</text><path class="ln " pathLength="1" d="M1420 1103 V1588 H1320" data-t="14.023" data-draw></path><text class="lab sub" x="1442" y="1265" text-anchor="start" data-t="14.587">EAP-TLS</text><g data-t="18.543" data-pop><g transform="translate(505 1020) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><path d="M17 21 H27.5 L30.5 25 H47 V46 H17 Z" fill="#F6F7F9" stroke="#F6F7F9" stroke-width="2" stroke-linejoin="round"></path><path d="M26.5 36 L37 30.5 M26.5 36 L37 41.5" stroke="#16263F" stroke-width="2.2" stroke-linecap="round"></path><circle cx="26.5" cy="36" r="3" fill="#16263F"></circle><circle cx="37.5" cy="30.3" r="3" fill="#16263F"></circle><circle cx="37.5" cy="41.7" r="3" fill="#16263F"></circle></g></g></g><text class="lab mono" x="550" y="1113" text-anchor="middle" data-t="18.543" dy="1.1em">SambaFileServer</text><text class="lab sub" x="550" y="1113" text-anchor="middle" data-t="18.543" dy="2.4em">@@shares@@</text><g data-t="49.906" data-pop><g transform="translate(1695 1020) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><rect x="18" y="34" width="28" height="12" rx="3" fill="#F6F7F9"></rect><circle cx="23.5" cy="40" r="2" fill="#16263F"></circle><path d="M32 16.5 V29 M26.5 24 L32 29.5 L37.5 24" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"></path></g></g></g><text class="lab mono" x="1740" y="1113" text-anchor="middle" data-t="49.906" dy="1.1em">UpdateServer</text><rect x="340" y="1250" width="1620" height="200" rx="14" fill="#F6F7F9" fill-opacity="0.04" data-t="23.5"></rect><text class="lab sub" x="360" y="1290" text-anchor="start" data-t="23.5">ressources déclaratives (CRD)</text><g data-t="24.118" data-pop><g transform="translate(715 1295) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><rect x="21" y="16" width="22" height="31" rx="3" fill="#F6F7F9"></rect><path d="M26 24.5 H38 M26 31 H38 M26 37.5 H33.5" stroke="#16263F" stroke-width="2.5" stroke-linecap="round"></path></g></g></g><text class="lab mono" x="760" y="1388" text-anchor="middle" data-t="24.118" dy="1.1em">SambaGroupPolicy</text><text class="lab sub" x="760" y="1388" text-anchor="middle" data-t="24.118" dy="2.4em">@@gpo@@</text><g data-t="29.533" data-pop><g transform="translate(1195 1295) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><rect x="17" y="18" width="30" height="20" rx="3" fill="#F6F7F9"></rect><path d="M32 38 V44 M24.5 45 H39.5" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round"></path></g></g></g><text class="lab mono" x="1240" y="1388" text-anchor="middle" data-t="29.533" dy="1.1em">SambaComputer</text><text class="lab sub" x="1240" y="1388" text-anchor="middle" data-t="29.533" dy="2.4em">@@odj@@</text><g data-t="55.328" data-pop><g transform="translate(1675 1295) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><circle cx="32" cy="32" r="13" stroke="#F6F7F9" stroke-width="3.5"></circle><path d="M25.5 32.5 L30.5 37.5 L39 27" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"></path></g></g></g><text class="lab mono" x="1720" y="1388" text-anchor="middle" data-t="55.328" dy="1.1em">UpdateApproval</text><text class="lab sub" x="1720" y="1388" text-anchor="middle" data-t="55.328" dy="2.4em">@@ring@@</text><text class="lab sub" x="1360" y="1700" text-anchor="start" data-t="30.944">@@online@@</text><g data-t="34.283" data-pop><g transform="translate(845 1020) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><path d="M27 32 L24 47 L32 42.5 L40 47 L37 32 Z" fill="#F6F7F9"></path><circle cx="32" cy="26" r="9.5" fill="#F6F7F9"></circle><circle cx="32" cy="26" r="3.6" fill="#16263F"></circle></g></g></g><text class="lab mono" x="890" y="1113" text-anchor="middle" data-t="34.283" dy="1.1em">SambaCertEnrollment</text><text class="lab sub" x="890" y="1113" text-anchor="middle" data-t="34.283" dy="2.4em">PKI, PKINIT</text><g data-t="39.935" data-pop><g transform="translate(2045 570) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><circle cx="26" cy="32" r="8.5" stroke="#F6F7F9" stroke-width="3.5"></circle><circle cx="38" cy="32" r="8.5" stroke="#F6F7F9" stroke-width="3.5"></circle></g></g></g><text class="lab mono" x="2090" y="663" text-anchor="middle" data-t="39.935" dy="1.1em">SambaFederation</text><text class="lab sub" x="2090" y="663" text-anchor="middle" data-t="39.935" dy="2.4em">@@idp@@</text><path class="ln " pathLength="1" d="M1166 645 H2045" data-t="42.674" data-draw></path><path class="ln vpn" pathLength="1" d="M2240 860 H2360" data-t="44.5" data-draw></path><text class="lab sub" x="2300" y="842" text-anchor="middle" data-t="44.884">VPN</text><rect class="cluster" x="2360" y="760" width="600" height="560" rx="22" data-t="45.269"></rect><text class="lab zl" x="2380" y="798" text-anchor="start" data-t="45.269">branch office — Paris</text><text class="lab mono sub" x="2380" y="828" text-anchor="start" data-t="45.269">cluster Kubernetes</text><path class="ln " pathLength="1" d="M2360 860 H2660 V914" data-t="45.4" data-draw></path><g data-t="45.664" data-pop><rect class="pod ro" x="2590" y="850" width="140" height="64" rx="12"></rect></g><text class="lab strong w26" x="2660" y="882" text-anchor="middle" data-t="45.664" dy="0.35em">RODC</text><path class="ln " pathLength="1" d="M2660 914 V1070 H2550 M2660 1070 H2770" data-t="45.862" data-draw></path><g data-t="46.06" data-pop><g transform="translate(2516 1076) scale(1.05)"><rect x="17" y="18" width="30" height="20" rx="3" fill="#F6F7F9"></rect><path d="M32 38 V44 M24.5 45 H39.5" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round"></path></g></g><g data-t="46.166" data-pop><g transform="translate(2736 1076) scale(1.05)"><rect x="17" y="18" width="30" height="20" rx="3" fill="#F6F7F9"></rect><path d="M32 38 V44 M24.5 45 H39.5" stroke="#F6F7F9" stroke-width="3.5" stroke-linecap="round"></path></g></g><text class="lab sub" x="2660" y="1150" text-anchor="middle" data-t="46.258" dy="1.1em">postes de l’agence</text><rect class="zone" x="240" y="470" width="2060" height="1380" rx="16" data-t="47.905"></rect><text class="lab zl" x="250" y="460" text-anchor="start" data-t="47.905">@@isolated@@</text><rect class="zone" x="240" y="110" width="2060" height="300" rx="16" data-t="47.905"></rect><text class="lab zl" x="250" y="100" text-anchor="start" data-t="47.905">@@exposed@@</text><rect class="cluster" x="700" y="160" width="400" height="216" rx="22" data-t="48.3"></rect><text class="lab zl" x="718" y="194" text-anchor="start" data-t="48.3">@@cluster@@</text><text class="lab strong" x="430" y="262" text-anchor="middle" data-t="48.564" dy="0.35em">Microsoft Update</text><path class="ln " pathLength="1" d="M580 262 H852" data-t="48.827" data-draw></path><g data-t="48.959" data-pop><g transform="translate(855 217) scale(1.4062)"><polygon class="tile" points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92"></polygon><g transform="translate(0 1.5)"><path d="M23 33 A6.5 6.5 0 0 1 24 20.5 A8.5 8.5 0 0 1 40 21 A6 6 0 0 1 41 33 Z" fill="#F6F7F9"></path><path d="M32 36 V47 M27 42.5 L32 47.5 L37 42.5" stroke="#F6F7F9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></g></g></g><text class="lab mono" x="900" y="311" text-anchor="middle" data-t="48.959" dy="1.1em">UpdateMirror</text><path class="ln " pathLength="1" d="M948 262 H1300" data-t="49.487" data-draw></path><g data-t="49.618" data-pop><rect class="pod" x="1300" y="232" width="140" height="60" rx="12"></rect></g><text class="lab strong w26" x="1370" y="262" text-anchor="middle" data-t="49.618" dy="0.35em">OCI</text><text class="lab sub" x="1370" y="296" text-anchor="middle" data-t="49.618" dy="1.1em">@@registry@@</text><path class="ln conduit" pathLength="1" d="M1370 292 V540 H1740 V1020" data-t="50.633" data-draw></path><g data-t="52.453" data-pop><circle class="check" cx="1370" cy="420" r="22"></circle><path class="tick" d="M1360 420 l7 8 l13 -16"></path></g><g data-t="53.908" data-pop><circle class="check" cx="1370" cy="490" r="22"></circle><path class="tick" d="M1360 490 l7 8 l13 -16"></path></g><text class="lab sub" x="1410" y="455" text-anchor="start" data-t="52.817" dy="0.35em">@@verified@@</text></svg>`;
+
+
+const sceneSvg = sceneRaw.replace(/@@(\w+)@@/g, (_, k: string) => (t.scene as Record<string, string>)[k]);
+
+/* Icônes du kit CNDS : cartouche en heptagone, glyphe clair. Tracés repris de icons/svg/. */
+const HEP = '32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92';
+const N = '#0F1B2D', I = '#F6F7F9';
+const glyphs: Record<string, string> = {
+  user: `<circle cx="32" cy="24" r="7" fill="${I}"/><path d="M19 46 A13 13 0 0 1 45 46 Z" fill="${I}"/>`,
+  computer: `<rect x="17" y="18" width="30" height="20" rx="3" fill="${I}"/><path d="M32 38 V44 M24.5 45 H39.5" stroke="${I}" stroke-width="3.5" stroke-linecap="round"/>`,
+  policy: `<rect x="21" y="16" width="22" height="31" rx="3" fill="${I}"/><path d="M26 24.5 H38 M26 31 H38 M26 37.5 H33.5" stroke="${N}" stroke-width="2.5" stroke-linecap="round"/>`,
+  cert: `<path d="M27 32 L24 47 L32 42.5 L40 47 L37 32 Z" fill="${I}"/><circle cx="32" cy="26" r="9.5" fill="${I}"/><circle cx="32" cy="26" r="3.6" fill="${N}"/>`,
+  update: `<rect x="18" y="34" width="28" height="12" rx="3" fill="${I}"/><circle cx="23.5" cy="40" r="2" fill="${N}"/><path d="M32 16.5 V29 M26.5 24 L32 29.5 L37.5 24" stroke="${I}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+  federation: `<circle cx="26" cy="32" r="8.5" stroke="${I}" stroke-width="3.5"/><circle cx="38" cy="32" r="8.5" stroke="${I}" stroke-width="3.5"/>`,
+};
+const tile = (name: string) =>
+  `<svg viewBox="0 0 64 64" width="52" height="52" fill="none" aria-hidden="true"><polygon points="${HEP}" fill="${N}" stroke="${N}" stroke-width="3" stroke-linejoin="round"/><g transform="translate(0 1.5)">${glyphs[name]}</g></svg>`;
+---
+
+<!doctype html>
+<html lang={t.lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{t.title}</title>
+    <meta name="description" content={t.description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="alternate" href={t.nav.otherHref} />
+  </head>
+  <body>
+    <a class="skip" href="#contenu">{t.skip}</a>
+
+    <header class="top">
+      <a class="brand" href={`${t.base}/`} aria-label="CNDS">
+        <svg viewBox="0 0 320 320" width="40" height="40" fill="none" aria-hidden="true">
+          <polygon points="160,15 277.3,71.5 306.2,198.4 225.1,300.2 94.9,300.2 13.8,198.4 42.7,71.5" fill="#0F1B2D" stroke="#0F1B2D" stroke-width="14" stroke-linejoin="round"></polygon>
+          <g transform="translate(68 80) scale(1.15)">
+            <path d="M80 52 V80 M30 104 V80 H130 V104 M80 80 V102" stroke="#F6F7F9" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"></path>
+            <polygon points="80,10 95.6,17.5 99.5,34.5 88.7,48 71.3,48 60.5,34.5 64.4,17.5" fill="#3B82F6" stroke="#3B82F6" stroke-width="6" stroke-linejoin="round"></polygon>
+            <circle cx="30" cy="126" r="17" fill="#F6F7F9"></circle><rect x="63" y="109" width="34" height="34" rx="7" fill="#3B82F6"></rect><circle cx="130" cy="126" r="17" fill="#F6F7F9"></circle>
+          </g>
+        </svg>
+        <span>cnds</span>
+      </a>
+      <nav aria-label="Navigation principale">
+        <a href={`${t.base}/getting-started/`}>{t.nav.start}</a>
+        <a href={`${t.base}/install/`}>{t.nav.install}</a>
+        <a href={`${t.base}/reference/sambadomain/`}>{t.nav.reference}</a>
+        <a href={GITHUB_URL}>{t.nav.github}</a>
+        <a class="lang" href={t.nav.otherHref} hreflang="en" lang="en">{t.nav.other}</a>
+      </nav>
+    </header>
+
+    <main id="contenu">
+      <!-- 1. HERO : le seul moment animé de la page -->
+      <section class="hero">
+        <div class="hero-text">
+          <h1>{t.hero.title}</h1>
+          <div>
+          <p class="sub">{t.hero.sub}</p>
+          <p class="actions">
+            <a class="btn primary" href={`${t.base}/getting-started/`}>{t.hero.primary}</a>
+            <a class="btn ghost" href={GITHUB_URL}>{t.hero.secondary}</a>
+          </p>
+          <p class="note">{t.hero.note}</p>
+          </div>
+        </div>
+
+        <!--
+          La séquence de la page : un film continu, pas une suite d'écrans. Un seul SVG, dont la caméra
+          recule par paliers ; le YAML à gauche s'écrit au même rythme. Tout dépend d'un seul temps T,
+          calculé par render(T) (script en bas de page) : on peut donc mettre en pause et se déplacer.
+          Sans JavaScript ou en mouvement réduit, le balisage montre le dernier plan, statique.
+        -->
+        <div class="live">
+          <pre class="yaml" aria-hidden="true" set:html={yamlHtml} />
+          <div class="stage" role="img" aria-label={t.hero.liveLabel} data-caps={JSON.stringify(t.hero.caps)}>
+            <Fragment set:html={sceneSvg} />
+            <p class="cap" aria-hidden="true">{t.hero.caps[t.hero.caps.length - 1][1]}</p>
+          </div>
+          <!-- Pause : le plan en cours se termine et reste affiché. Le fil des plans permet d'aller à l'un d'eux. -->
+          <div class="controls" hidden>
+            <button class="toggle" type="button" data-play={t.hero.play} data-pause={t.hero.pause} data-replay={t.hero.replay}>{t.hero.replay}</button>
+            <ol class="crumbs" aria-label={t.hero.position}>
+              {t.hero.steps.map((label, i) => (
+                <li><button type="button" data-step={i}><span class="n">{i + 1}</span> <span class="l">{label}</span></button></li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. PREUVE : les surfaces et les barres sont proportionnelles aux mesures -->
+      <section class="proof" aria-labelledby="preuve">
+        <h2 id="preuve" data-reveal>{t.proof.title}</h2>
+        <p class="lead" data-reveal>{t.proof.lead}</p>
+
+        <div class="measures">
+          <figure class="ram">
+            <figcaption>{t.proof.ram.label}</figcaption>
+            <div class="areas" data-reveal>
+              <div class="area win"><strong>{t.proof.ram.win}</strong><span>{t.proof.winName}</span><span>{t.proof.winSpec}</span></div>
+              <div class="area-cnds">
+                <div class="area cnds"><strong>{t.proof.ram.cnds}</strong></div>
+                <p><span>{t.proof.cndsName}</span><span>{t.proof.cndsSpec}</span></p>
+              </div>
+            </div>
+            <p class="ratio">{t.proof.ram.ratio}</p>
+          </figure>
+
+          <figure class="boot">
+            <figcaption>{t.proof.boot.label}</figcaption>
+            <div class="bars" data-reveal>
+              <p><span class="who">{t.proof.winName}</span><span class="bar win"></span><strong>{t.proof.boot.win}</strong></p>
+              <p><span class="who">{t.proof.cndsName}</span><span class="bar cnds"></span><strong>{t.proof.boot.cnds}</strong></p>
+            </div>
+            <p class="ratio">{t.proof.boot.ratio}</p>
+            <p class="small">{t.proof.boot.note}</p>
+            <p class="small">{t.proof.reserved}</p>
+          </figure>
+        </div>
+
+        <p class="honest" data-reveal>{t.proof.honest} <a href={BENCH_URL}>{t.proof.method}</a>.</p>
+      </section>
+
+      <!-- 3. COMMENT ÇA MARCHE : une vraie séquence, donc une liste numérotée -->
+      <section class="how" aria-labelledby="fonctionnement">
+        <h2 id="fonctionnement" data-reveal>{t.how.title}</h2>
+        <div class="how-grid">
+          <ol>
+            {t.how.steps.map((s, i) => (
+              <li data-reveal style={`--i:${i}`}><h3>{s.h}</h3><p>{s.p}</p></li>
+            ))}
+          </ol>
+          <figure class="code" data-reveal>
+            <figcaption>{t.how.codeLabel}</figcaption>
+            <pre><code>{yamlPlain}</code></pre>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 4. CAPACITÉS : six groupes en registre, pas de cartes -->
+      <section class="caps" aria-labelledby="capacites">
+        <h2 id="capacites" data-reveal>{t.caps.title}</h2>
+        <div class="ledger">
+          {t.caps.groups.map((g, i) => (
+            <article data-reveal style={`--i:${i}`} class:list={{ featured: !!g.big }}>
+              <header><Fragment set:html={tile(g.icon)} /><h3>{g.h}</h3></header>
+              <div class="body">
+                {g.big && (<p class="bigfig"><strong>{g.big}</strong><span>{g.bigLabel}</span></p>)}
+                <p>{g.p}</p>
+                <p class="kinds"><span class="sr">{t.caps.kinds} : </span>{g.kinds.map((k) => (<code>{k}</code>))}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <!-- 5. DURCI PAR DÉFAUT : seule section sombre ; les titres y prennent le bleu du logo -->
+      <section class="secure" aria-labelledby="securite">
+        <div class="secure-in">
+          <div>
+            <h2 id="securite" data-reveal>{t.secure.title}</h2>
+            <p class="lead" data-reveal>{t.secure.lead}</p>
+          </div>
+          <dl>
+            {t.secure.items.map((s, i) => (<div data-reveal style={`--i:${i}`}><dt>{s.h}</dt><dd>{s.p}</dd></div>))}
+          </dl>
+        </div>
+      </section>
+
+      <!-- 6. COMPATIBLE -->
+      <section class="compat" aria-labelledby="compatible">
+        <h2 id="compatible" data-reveal>{t.compat.title}</h2>
+        <p class="lead" data-reveal>{t.compat.lead}</p>
+        <dl>
+          {t.compat.items.map((s, i) => (<div data-reveal style={`--i:${i}`}><dt>{s.h}</dt><dd>{s.p}</dd></div>))}
+        </dl>
+      </section>
+
+      <!-- 7. APPEL FINAL -->
+      <section class="final" aria-labelledby="commencer">
+        <h2 id="commencer" data-reveal>{t.final.title}</h2>
+        <p class="actions" data-reveal>
+          <a class="btn primary" href={`${t.base}/getting-started/`}>{t.final.primary}</a>
+          <a class="btn ghost" href={`${t.base}/install/`}>{t.final.helm}</a>
+          <a class="btn ghost" href={GITHUB_URL}>{t.final.github}</a>
+        </p>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <nav aria-label="Pied de page">
+        <a href={`${t.base}/getting-started/`}>{t.nav.start}</a>
+        <a href={`${t.base}/install/`}>{t.nav.install}</a>
+        <a href={`${t.base}/reference/sambadomain/`}>{t.footer.refLabel}</a>
+        <a href={GITHUB_URL}>{t.nav.github}</a>
+        <a href={`${t.base}/legal/`}>{t.footer.legal}</a>
+      </nav>
+      <p>{t.footer.marks}</p>
+    </footer>
+
+    <script>
+      /*
+       * Moteur de la séquence du hero.
+       * La scène est écrite sur un temps « de scène » tau : chaque élément portant data-t apparaît à cet
+       * instant, la caméra suit une liste de cadrages [tau, centre x, centre y, largeur]. render(tau) ne
+       * dépend de rien d'autre : même tau, même image.
+       * Le temps réel T est ensuite découpé en six plans : chaque plan se déroule (à SPEED), puis reste
+       * affiché HOLD secondes avant le suivant. En pause, le plan en cours se termine et reste à l'écran.
+       */
+      // Révélations au défilement : chaque bloc [data-reveal] apparaît une fois, à l'entrée dans le cadre.
+      document.documentElement.classList.add('js');
+      {
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+        const reveals = [...document.querySelectorAll<HTMLElement>('[data-reveal]')];
+        if (reduce.matches || !('IntersectionObserver' in window)) {
+          reveals.forEach((el) => el.classList.add('in'));
+        } else {
+          const io = new IntersectionObserver((entries, obs) => {
+            for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); obs.unobserve(e.target); }
+          }, { threshold: 0.18, rootMargin: '0px 0px -8% 0px' });
+          reveals.forEach((el) => io.observe(el));
+        }
+      }
+      const live = document.querySelector<HTMLElement>('.live');
+      const svg = live?.querySelector<SVGSVGElement>('.stage svg');
+      if (live && svg) {
+        const SEG = [0, 3, 10.5, 17.405, 33.294, 47.509, 60.25]; // début de chaque plan sur tau (Zones allongé 3 → 10.5 : round-robin puis choix)
+        const TMOVE = 6.75, MOVE_DUR = 1.2; // plan Zones : à TMOVE les rôles FSMO glissent de leur place auto vers la place choisie
+        const SPEED = 0.75; // secondes de scène par seconde réelle
+        const HOLD = [2, 2, 1.5, 1.5, 1.5, 1.5]; // temps de lecture par plan (Zones tient surtout dans son animation)
+        const MOVE = 1.5; // durée d'un mouvement de caméra, sur tau
+        const WIDE = [ [0, 840, 740, 1140], [3, 1120, 860, 1920], [10.5, 1120, 1190, 2080], [17.405, 1120, 1190, 2280], [33.294, 1700, 1010, 3040], [47.509, 1600, 980, 3160] ];
+        // Scène en hauteur (écran étroit) : la caméra suit ce qui apparaît au lieu de seulement reculer.
+        const TALL = [ [0, 840, 740, 760], [3, 1120, 860, 980], [10.5, 1120, 1260, 1120], [17.405, 900, 1270, 1220], [33.294, 2100, 940, 1240], [47.509, 1600, 960, 2520] ];
+        const N = SEG.length - 1;
+        const starts: number[] = [], holds: number[] = []; // en temps réel : début du plan, début de sa tenue
+        let acc = 0;
+        for (let i = 0; i < N; i++) { starts.push(acc); acc += (SEG[i + 1] - SEG[i]) / SPEED; holds.push(acc); if (i < N - 1) acc += HOLD[i]; }
+        const END = acc;
+        const planAt = (T: number) => { let i = 0; while (i < N - 1 && T >= starts[i + 1]) i++; return i; };
+        const tauAt = (T: number) => { const i = planAt(T); return SEG[i] + Math.min((T - starts[i]) * SPEED, SEG[i + 1] - SEG[i] - (i < N - 1 ? 0.001 : 0)); };
+
+        const caps: [number, string][] = JSON.parse(live.querySelector<HTMLElement>('.stage')!.dataset.caps!);
+        const cap = live.querySelector<HTMLElement>('.cap')!;
+        const btn = live.querySelector<HTMLButtonElement>('.toggle')!;
+        const crumbs = [...live.querySelectorAll<HTMLButtonElement>('.crumbs button')];
+        const items = [...live.querySelectorAll<HTMLElement | SVGElement>('[data-t]')].map((el) => ({
+          el, t: Number(el.dataset.t), until: el.dataset.until ? Number(el.dataset.until) : Infinity,
+          draw: el.hasAttribute('data-draw'), pop: el.hasAttribute('data-pop'), pulse: el.hasAttribute('data-pulse'),
+          flash: el.dataset.flash ? Number(el.dataset.flash) : -1,
+          x0: el.dataset.x0 !== undefined ? Number(el.dataset.x0) : null, x1: Number(el.dataset.x1),
+          yl: el.classList.contains('yl'),
+        }));
+        const flashOnly = [...live.querySelectorAll<HTMLElement>('[data-flash]:not(.new)')];
+        const clamp = (x: number) => Math.max(0, Math.min(1, x));
+        const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+        const out = (x: number) => 1 - Math.pow(1 - x, 3);
+        // Cadrage à l'instant tau : on part de là où la caméra se trouvait vraiment au début du mouvement.
+        const camAt = (K: number[][], i: number, tau: number): number[] => {
+          if (i === 0) return K[0].slice(1);
+          const from = camAt(K, i - 1, K[i][0]);
+          const k = ease(clamp((tau - K[i][0]) / MOVE));
+          return [1, 2, 3].map((n, j) => from[j] + (K[i][n] - from[j]) * k);
+        };
+
+        const render = (T: number) => {
+          const tau = tauAt(T);
+          const W = svg.clientWidth || 740, H = svg.clientHeight || 493;
+          const K = H > W ? TALL : WIDE;
+          let i = 0;
+          while (i < K.length - 1 && tau >= K[i + 1][0]) i++;
+          const [cx, cy, w] = camAt(K, i, tau);
+          const h = (w * H) / W;
+          svg.setAttribute('viewBox', `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
+          svg.style.setProperty('--u', String(w / W)); // unités du monde par pixel d'écran
+          for (const it of items) {
+            const s = it.el.style;
+            // Ligne YAML : redraw. Visible seulement entre son data-t et le début de la ressource suivante,
+            // puis repliée (display:none) pour que la suivante reparte en haut — pas de parchemin qui défile.
+            if (it.yl) {
+              const vis = tau >= it.t && tau < it.until;
+              s.display = vis ? '' : 'none';
+              s.opacity = vis ? String(clamp((tau - it.t) / 0.3)) : '0';
+              if (it.flash >= 0) s.backgroundColor = `rgba(59,130,246,${tau >= it.flash ? 0.7 * (1 - clamp((tau - it.flash) / 1.2)) : 0})`;
+              continue;
+            }
+            let a = clamp((tau - it.t) / 0.5);
+            if (tau >= it.until) a = 1 - clamp((tau - it.until) / 0.3);
+            if (it.draw) { s.strokeDashoffset = String(1 - out(a)); s.opacity = a > 0 ? '1' : '0'; }
+            else s.opacity = String(a);
+            if (it.pop) s.scale = String(0.8 + 0.2 * out(a));
+            // Rôle FSMO déplaçable : position interpolée de x0 (auto) à x1 (choix) autour de TMOVE.
+            if (it.x0 != null) s.transform = `translate(${it.x0 + (it.x1 - it.x0) * ease(clamp((tau - TMOVE) / MOVE_DUR))}px,0px)`;
+            if (it.pulse) {
+              const x1 = Number(it.el.dataset.x1), x2 = Number(it.el.dataset.x2);
+              const p = ((T * 0.4) % 2 + 2) % 2; // aller, puis retour ; continue pendant la tenue du plan
+              it.el.setAttribute('cx', String(x1 + (x2 - x1) * (p < 1 ? p : 2 - p)));
+            }
+            if (it.flash >= 0) s.backgroundColor = `rgba(59,130,246,${tau >= it.flash ? 0.7 * (1 - clamp((tau - it.flash) / 1.2)) : 0})`;
+          }
+          for (const el of flashOnly) {
+            const f = Number(el.dataset.flash);
+            el.style.backgroundColor = `rgba(59,130,246,${tau >= f ? 0.55 * (1 - clamp((tau - f) / 1.6)) : 0})`;
+          }
+          let c = 0;
+          while (c < caps.length - 1 && tau >= caps[c + 1][0]) c++;
+          if (cap.textContent !== caps[c][1]) cap.textContent = caps[c][1];
+          cap.style.opacity = String(clamp((tau - caps[c][0]) / 0.4));
+          // fil des plans : le plan en cours, et sa progression (déroulé puis tenue)
+          const plan = planAt(T);
+          crumbs.forEach((b, n) => {
+            const stop = n < N - 1 ? starts[n + 1] : END;
+            b.style.setProperty('--p', String(clamp((T - starts[n]) / (stop - starts[n]))));
+            if (n === plan) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+          });
+        };
+
+        const still = matchMedia('(prefers-reduced-motion: reduce)');
+        let T = END, playing = false, running = false, last = 0;
+        const label = () => { btn.textContent = playing ? btn.dataset.pause! : T >= END ? btn.dataset.replay! : btn.dataset.play!; };
+        const frame = (now: number) => {
+          const dt = Math.min(0.1, (now - last) / 1000); last = now;
+          const limit = playing ? END : T; // en pause : on s'arrête NET sur l'instant courant (la CRD en cours reste lisible)
+          if (T < limit) T = Math.min(limit, T + dt);
+          render(T);
+          if (playing && T >= END) playing = false;
+          label();
+          if (playing || T < limit) requestAnimationFrame(frame); else running = false;
+        };
+        const run = () => { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } };
+        btn.addEventListener('click', () => {
+          if (playing) playing = false;
+          else { if (T >= END) T = 0; playing = true; run(); }
+          label();
+        });
+        crumbs.forEach((b, n) => b.addEventListener('click', () => {
+          if (still.matches) { T = holds[n]; render(T); label(); return; } // mouvement réduit : le plan, déjà posé
+          T = starts[n]; playing = true; render(T); run(); label(); // cliquer un plan le (re)lance, même depuis la pause
+        }));
+        addEventListener('resize', () => render(T));
+        live.querySelector<HTMLElement>('.controls')!.hidden = false;
+
+        // Mouvement réduit : le dernier plan, immobile. Sinon la lecture démarre quand la scène est à l'écran.
+        render(END); label();
+        if (!still.matches) {
+          const seen = new IntersectionObserver((entries) => {
+            if (!entries.some((e) => e.isIntersecting)) return;
+            seen.disconnect(); T = 0; playing = true; render(0); run();
+          }, { threshold: 0.4 });
+          seen.observe(svg);
+        }
+      }
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  /*
+   * Palette : Encre #0F1B2D, Ivoire #F6F7F9, Bleu #3B82F6 (graphique), Bleu profond #1D4FB8 (liens),
+   * Ardoise #556070 (texte secondaire), Brume #C5CEDA (filets). Aucune autre couleur d'accent que le bleu du logo.
+   * Échelle typographique : tierce majeure (1,25) à partir de 1 rem.
+   */
+  :root {
+    --ink: #0f1b2d; --ivory: #f6f7f9; --blue: #3b82f6; --blue-deep: #1d4fb8;
+    --slate: #556070; --mist: #c5ceda; --panel: #16263f;
+    --display: 'Space Grotesk Variable', 'Space Grotesk', system-ui, sans-serif;
+    --text: 'IBM Plex Sans', system-ui, sans-serif;
+    --mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+    --s1: 1.25rem; --s2: 1.563rem; --s3: 1.953rem; --s4: 2.441rem; --s5: 3.052rem; --s6: 3.815rem;
+    --wrap: 74rem; --pad: clamp(1.25rem, 4vw, 3rem);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body { margin: 0; background: var(--ivory); color: var(--ink); font: 400 1.0625rem/1.6 var(--text); }
+  h1, h2, h3, p, dl, dd, ol, figure, pre { margin: 0; }
+  h1, h2, h3 { font-family: var(--display); font-weight: 700; letter-spacing: -0.025em; line-height: 1.05; text-wrap: balance; }
+  h2 { font-size: clamp(var(--s3), 4.2vw, var(--s5)); max-width: 20ch; }
+  h3 { font-size: var(--s1); letter-spacing: -0.015em; line-height: 1.2; }
+  a { color: var(--blue-deep); text-underline-offset: 0.18em; }
+  a:hover { color: var(--ink); }
+  :focus-visible { outline: 3px solid var(--blue-deep); outline-offset: 3px; border-radius: 2px; }
+  code, pre, .mono { font-family: var(--mono); }
+  .lead { font-size: var(--s1); line-height: 1.45; max-width: 46ch; color: var(--slate); margin-top: 1.1rem; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .skip { position: absolute; left: var(--pad); top: -4rem; background: var(--ink); color: var(--ivory); padding: 0.6rem 1rem; z-index: 10; }
+  .skip:focus { top: 0.75rem; }
+  /* Une seule règle de gouttière : le contenu reste aligné à gauche dans une colonne de 74 rem centrée. */
+  main > section, .top, .foot { padding-inline: max(var(--pad), calc((100% - var(--wrap)) / 2)); }
+  main > section { padding-block: clamp(4rem, 9vw, 7.5rem); }
+
+  /* En-tête */
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 2rem; padding-block: 1.25rem; }
+  .brand { display: inline-flex; align-items: center; gap: 0.6rem; text-decoration: none; color: var(--ink); font: 700 1.75rem/1 var(--display); letter-spacing: -0.04em; }
+  .top nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
+  .top nav a { color: var(--ink); text-decoration: none; font-weight: 500; padding-block: 0.6rem; }
+  .top nav a:hover { text-decoration: underline; }
+  .top nav .lang { color: var(--slate); }
+
+  /* Boutons : deux niveaux, deux formes */
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .btn { display: inline-flex; align-items: center; min-height: 3rem; padding: 0 1.4rem; font: 600 1.0625rem/1 var(--text); text-decoration: none; border-radius: 0.5rem; }
+  .btn.primary { background: var(--ink); color: var(--ivory); }
+  .btn.primary:hover { background: var(--blue-deep); color: #fff; }
+  .btn.ghost { color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+  .btn.ghost:hover { background: var(--ink); color: var(--ivory); }
+
+  /* 1. Hero : le texte au-dessus, la séquence en dessous sur toute la largeur. */
+  main > .hero { display: grid; gap: clamp(2rem, 4vw, 3.5rem); padding-top: clamp(2rem, 5vw, 4rem); }
+  .hero-text { display: grid; gap: 1.5rem 4rem; }
+  .hero h1 { font-size: clamp(2.5rem, 6.4vw, 4.6rem); line-height: 0.98; letter-spacing: -0.04em; max-width: 14ch; }
+  .hero .sub { font-size: var(--s1); line-height: 1.45; max-width: 44ch; }
+  .hero .actions { margin-top: 1.75rem; }
+  .hero .note { margin-top: 1.25rem; color: var(--slate); font-size: 0.95rem; }
+  .live { background: var(--ink); color: var(--ivory); padding: clamp(1rem, 2.5vw, 1.75rem); border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; display: grid; gap: 1.25rem; }
+  .yaml { position: relative; font-size: 0.72rem; line-height: 1.6; white-space: pre; overflow: auto; max-height: 30rem; }
+  .yaml .yl { display: block; border-radius: 2px; }
+  .yaml .k { color: var(--mist); }
+  .yaml .v { color: #fff; }
+  .swap { display: inline-grid; }
+  .swap > * { grid-area: 1 / 1; border-radius: 2px; }
+  .early { opacity: 0; } /* visible seulement en cours de séquence : noms de pods, valeur précédente */
+  .stage { position: relative; min-width: 0; background: #0b1524; border-radius: 0.75rem; overflow: hidden; }
+  .live > * { min-width: 0; }
+  .live .yaml { order: 2; max-height: 15rem; }
+  .live .controls { order: 1; }
+  .stage svg { display: block; width: 100%; aspect-ratio: 4 / 5; height: auto; } /* en hauteur sur écran étroit, 3:2 au-delà */
+  /* Les traits et les textes gardent une taille constante à l'écran : ils se mesurent en --u (unités par pixel). */
+  .stage .ln { stroke: #f6f7f9; stroke-width: calc(2.2px * var(--u)); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+  .stage .ln.repl, .stage .ln.conduit { stroke: var(--blue); stroke-width: calc(3px * var(--u)); }
+  .stage .ln.vpn { stroke: #74c0c6; stroke-width: calc(2.6px * var(--u)); }
+  .stage .zone { stroke: #c5ceda; stroke-opacity: 0.6; stroke-width: calc(1.5px * var(--u)); stroke-dasharray: calc(6px * var(--u)) calc(6px * var(--u)); }
+  .stage .pod { fill: #16263f; stroke: #f6f7f9; stroke-width: calc(2px * var(--u)); }
+  .stage .pod.ro { stroke-dasharray: calc(5px * var(--u)) calc(4px * var(--u)); }
+  .stage .tile { fill: #16263f; stroke: #f6f7f9; stroke-width: 2; stroke-linejoin: round; }
+  .stage .root { fill: var(--blue); stroke: var(--blue); stroke-width: 10; stroke-linejoin: round; }
+  .stage .badge, .stage .check { fill: var(--blue); }
+  .stage .tick { stroke: #0f1b2d; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .stage .pulse { fill: #8fb8ff; }
+  .stage [data-pop] { transform-box: fill-box; transform-origin: center; }
+  .stage .lab { font: 500 min(calc(11px * var(--u)), 30px) var(--text); fill: #f6f7f9; }
+  .stage .lab.mono { font-family: var(--mono); font-size: min(calc(10.5px * var(--u)), 28px); }
+  .stage .lab.sub { fill: #c5ceda; }
+  .stage .lab.strong { font-weight: 700; }
+  .stage .lab.zl { font-weight: 600; fill: #c5ceda; }
+  .stage .lab.onblue { font-weight: 700; fill: #0f1b2d; }
+  /* Texte posé dans un cadre (pod, rôle, commutateur) : il zoome avec la caméra, comme son cadre. */
+  .stage .lab.w13 { font-size: 13.5px; }
+  .stage .lab.w22 { font-size: 22px; }
+  .stage .lab.w24 { font-size: 24px; }
+  .stage .lab.w26 { font-size: 26px; }
+  .stage .cluster { fill: #0f1b2d; stroke: #f6f7f9; stroke-opacity: 0.7; stroke-width: calc(1.6px * var(--u)); }
+  .stage .chip { fill: var(--blue); }
+  .cap { margin: 0; padding: 0.85rem 1rem 1rem; min-height: 3.6em; font: 600 clamp(0.95rem, 1.6vw, 1.15rem)/1.3 var(--display); letter-spacing: -0.01em; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+  .toggle { min-height: 2.75rem; min-width: 6.5rem; padding: 0 1rem; font: 600 0.95rem/1 var(--text); color: var(--ink); background: var(--ivory); border: 0; border-radius: 0.5rem; cursor: pointer; }
+  .toggle:hover { background: #fff; }
+  .crumbs { flex: 1 1 16rem; display: flex; gap: 0.4rem; list-style: none; margin: 0; padding: 0; }
+  .crumbs li { flex: 1 1 0; min-width: 0; }
+  .crumbs li:has([aria-current]) { flex-grow: 3; }
+  .crumbs button { width: 100%; min-height: 2.75rem; padding: 0.55rem 0 0; text-align: left; white-space: nowrap; overflow: hidden; font: 500 0.875rem/1.2 var(--text); color: var(--mist); background: none; border: 0; cursor: pointer;
+    border-top: 3px solid; border-image: linear-gradient(to right, var(--blue) calc(var(--p, 0) * 100%), rgba(246, 247, 249, 0.28) 0) 1; }
+  .crumbs button:hover, .crumbs [aria-current] { color: #fff; }
+  .crumbs [aria-current] { font-weight: 600; }
+  .crumbs .n { font-variant-numeric: tabular-nums; }
+  .crumbs button:not([aria-current]) .l { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .live :focus-visible { outline-color: #fff; }
+  /* ---- Révélations au défilement : état masqué seulement avec JS ; sans JS le contenu reste visible ---- */
+  :root { --ease: cubic-bezier(0.22, 0.61, 0.36, 1); }
+  .js [data-reveal] { opacity: 0; transform: translateY(22px); transition: opacity 0.7s var(--ease), transform 0.7s var(--ease); transition-delay: calc(var(--i, 0) * 85ms); }
+  .js [data-reveal].in { opacity: 1; transform: none; }
+  /* Preuve : surfaces et barres grandissent pour donner à voir le rapport */
+  .js .areas .area { transform: scale(0.16); transform-origin: bottom left; transition: transform 0.9s var(--ease); }
+  .js .areas.in .area.win { transform: scale(1); }
+  .js .areas.in .area.cnds { transform: scale(1); transition-delay: 0.4s; }
+  .js .bars .bar { transform: scaleX(0); transform-origin: left; transition: transform 0.95s var(--ease); }
+  .js .bars.in .bar.win { transform: scaleX(1); }
+  .js .bars.in .bar.cnds { transform: scaleX(1); transition-delay: 0.3s; }
+  /* Capacités : le grand nombre se pose quand sa ligne apparaît */
+  .js .ledger .bigfig strong { opacity: 0; transform: scale(0.72); transform-origin: left bottom; transition: opacity 0.6s ease 0.15s, transform 0.8s var(--ease) 0.15s; }
+  .js .ledger article.in .bigfig strong { opacity: 1; transform: none; }
+  /* Transitions d'interaction */
+  .btn, .top nav a, .foot nav a { transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    html { scroll-behavior: auto; }
+    [data-reveal], .areas .area, .bars .bar, .bigfig strong { opacity: 1 !important; transform: none !important; }
+  }
+  .secure dt::before { content: ''; position: absolute; left: 0; top: 0; width: 3rem; height: 3px; background: var(--blue); }
+
+  /* 2. Preuve */
+  .proof { border-top: 1px solid var(--mist); }
+  .measures { display: grid; gap: 3.5rem; margin-top: 3.5rem; }
+  figcaption { font: 600 var(--s1)/1.2 var(--display); letter-spacing: -0.015em; margin-bottom: 1.25rem; }
+  .areas { --side: min(19rem, 62vw); display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1.5rem; }
+  .area { display: flex; flex-direction: column; justify-content: flex-end; }
+  .area.win { width: var(--side); height: var(--side); background: var(--mist); padding: 1.25rem; border-radius: 0.25rem; }
+  .area.win strong { font: 700 clamp(var(--s4), 9vw, var(--s6))/1 var(--display); letter-spacing: -0.04em; }
+  .area.win span, .area-cnds p span { display: block; font-size: 0.95rem; color: var(--ink); }
+  /* 311 Mio / 2 355 Mio = 0,132 de la surface, soit 0,3634 du côté. */
+  .area.cnds { width: calc(var(--side) * 0.3634); height: calc(var(--side) * 0.3634); background: var(--blue-deep); color: #fff; padding: 0.5rem; border-radius: 0.25rem; }
+  .area.cnds strong { font: 700 clamp(0.95rem, 2.6vw, 1.25rem)/1 var(--display); letter-spacing: -0.02em; white-space: nowrap; }
+  .area-cnds p { margin-top: 0.6rem; }
+  .area-cnds p span:first-child { font-weight: 600; }
+  .ratio { font: 700 var(--s2)/1.15 var(--display); letter-spacing: -0.02em; margin-top: 1.25rem; }
+  .bars p { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; margin-bottom: 1.1rem; }
+  .bars .who { font-weight: 600; }
+  .bars strong { font: 700 var(--s3)/1 var(--display); letter-spacing: -0.03em; }
+  .bar { display: block; height: 1.5rem; border-radius: 0.125rem; }
+  .bar.win { width: 100%; background: var(--mist); }
+  .bar.cnds { width: 6.67%; background: var(--blue-deep); } /* 5 s sur 75 s */
+  .small { color: var(--slate); font-size: 0.95rem; max-width: 52ch; margin-top: 0.75rem; }
+  .honest { margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--mist); max-width: 62ch; }
+
+  /* 3. Fonctionnement */
+  .how { background: #fff; }
+  .how-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3rem; margin-top: 3rem; }
+  .how-grid > * { min-width: 0; }
+  .how ol { list-style: none; padding: 0; counter-reset: step; display: grid; gap: 2rem; }
+  .how li { counter-increment: step; display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); column-gap: 1rem; }
+  .how li::before { content: counter(step); grid-row: span 2; font: 700 var(--s4)/0.9 var(--display); color: var(--blue-deep); letter-spacing: -0.04em; }
+  .how li p { margin-top: 0.4rem; max-width: 52ch; color: var(--slate); }
+  .code { background: var(--ink); color: var(--ivory); border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; padding: 1.5rem; align-self: start; }
+  .code figcaption { font: 500 0.95rem/1.3 var(--text); letter-spacing: 0; color: var(--mist); }
+  .code pre { font-size: 0.875rem; line-height: 1.65; overflow-x: auto; }
+
+  /* 4. Capacités : un registre, séparé par des filets parce que ce sont six entrées distinctes */
+  .ledger { margin-top: 3rem; border-top: 2px solid var(--ink); }
+  .ledger article { display: grid; gap: 1rem 2.5rem; padding-block: 2rem; border-bottom: 1px solid var(--mist); }
+  .ledger header { display: flex; align-items: center; gap: 0.9rem; }
+  .ledger header svg { flex: 0 0 auto; }
+  .ledger h3 { font-size: var(--s2); }
+  .ledger .body > p { max-width: 62ch; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-top: 0.9rem; }
+  .kinds code { font-size: 0.8125rem; color: var(--slate); }
+  .bigfig { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.25rem 1rem; margin-bottom: 0.75rem; }
+  .bigfig strong { font: 700 clamp(4rem, 12vw, 7rem)/0.85 var(--display); letter-spacing: -0.05em; color: var(--blue-deep); }
+  .bigfig span { font: 600 var(--s1)/1.2 var(--display); max-width: 22ch; }
+
+  /* 5. Sécurité */
+  main > .secure { background: var(--ink); color: var(--ivory); }
+  .secure-in { display: grid; gap: 3rem; }
+  .secure .lead { color: var(--mist); }
+  .secure dl { display: grid; gap: 1.75rem; }
+  .secure dt { font: 700 var(--s1)/1.2 var(--display); letter-spacing: -0.015em; color: var(--blue); position: relative; padding-top: 1rem; }
+  .secure dd { margin-top: 0.3rem; color: var(--ivory); max-width: 44ch; }
+
+  /* 6. Compatibilité */
+  .compat dl { display: grid; gap: 2rem; margin-top: 3rem; }
+  .compat dt { font: 700 var(--s1)/1.2 var(--display); letter-spacing: -0.015em; }
+  .compat dd { margin-top: 0.4rem; color: var(--slate); max-width: 38ch; }
+
+  /* 7. Appel final et pied de page */
+  .final { border-top: 1px solid var(--mist); }
+  .final .actions { margin-top: 2rem; }
+  .foot { padding-block: 2.5rem 3rem; border-top: 2px solid var(--ink); color: var(--slate); font-size: 0.95rem; }
+  .foot nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; }
+  .foot nav a { color: var(--ink); font-weight: 500; padding-block: 0.6rem; }
+  .foot p { margin-top: 1.25rem; max-width: 78ch; }
+
+  @media (min-width: 60rem) {
+    .hero-text { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); align-items: end; }
+    .live { grid-template-columns: 23rem minmax(0, 1fr); }
+    .live .yaml { order: 0; max-height: 32rem; }
+    .controls { grid-column: 1 / -1; }
+    .stage svg { aspect-ratio: 3 / 2; }
+    .crumbs li:has([aria-current]) { flex-grow: 1; }
+    .crumbs button:not([aria-current]) .l { position: static; clip-path: none; width: auto; height: auto; }
+    .measures { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5rem; }
+    .how-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 5rem; }
+    .ledger article { grid-template-columns: 17rem minmax(0, 1fr); align-items: start; }
+    .secure-in { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 5rem; }
+    .secure dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem 3rem; }
+    .compat dl { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3rem; }
+  }
+</style>

@@ -1,0 +1,12 @@
+# Astro / Node build output
+node_modules/
+dist/
+.astro/
+
+# Local scratch (screenshot scripts etc.)
+shot*.mjs
+pausetest.mjs
+
+# Editor / OS
+.DS_Store
+*.swp

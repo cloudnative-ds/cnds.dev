@@ -1,0 +1,46 @@
+/* CNDS — jetons de design. Source : planches H1 à H5 et planche des icônes. */
+:root {
+  /* Primaires */
+  --cnds-night: #0f1b2d;
+  --cnds-blue: #3b82f6;
+  --cnds-ivory: #f6f7f9;
+
+  /* Secondaires */
+  --cnds-blue-deep: #1d4fb8;   /* liens et texte bleu sur fond clair */
+  --cnds-sky: #bfdbfe;         /* aplats légers, surlignage */
+  --cnds-slate: #556070;       /* texte secondaire sur fond clair */
+  --cnds-mist: #c5ceda;        /* filets, texte secondaire sur fond sombre */
+
+  /* Tertiaires */
+  --cnds-amber: #ffb020;       /* alerte, mise en avant */
+  --cnds-mint: #14b8a6;        /* état sain, succès */
+
+  /* Familles de ressources (cartouches des icônes) */
+  --cnds-family-core: #3b82f6;       /* Cœur du domaine */
+  --cnds-family-directory: #0f9d8a;  /* Objets d'annuaire */
+  --cnds-family-services: #e0680a;   /* Services membres */
+  --cnds-family-pki: #7a5ae0;        /* PKI et certificats */
+  --cnds-family-backup: #8a5a3c;     /* Sauvegarde et restauration */
+  --cnds-family-updates: #f2b01e;    /* Mises à jour Windows (glyphe nuit) */
+
+  /* Typographie */
+  --cnds-font-sans: "Space Grotesk", system-ui, sans-serif;
+  --cnds-font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+/*
+ * Correspondance pour Starlight. Thème sombre par défaut, thème clair en dessous.
+ * Noms de variables à vérifier avec votre version de Starlight.
+ */
+:root {
+  --sl-color-accent-low: #12284f;
+  --sl-color-accent: #3b82f6;
+  --sl-color-accent-high: #bfdbfe;
+  --sl-font: var(--cnds-font-sans);
+  --sl-font-mono: var(--cnds-font-mono);
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #dbeafe;
+  --sl-color-accent: #1d4fb8;
+  --sl-color-accent-high: #0f1b2d;
+}

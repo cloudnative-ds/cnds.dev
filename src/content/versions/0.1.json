@@ -1,0 +1,144 @@
+{
+  "sidebar": [
+    {
+      "label": "Accueil",
+      "link": "/"
+    },
+    {
+      "label": "Démarrage rapide",
+      "slug": "getting-started"
+    },
+    {
+      "label": "Installation (Helm)",
+      "slug": "install"
+    },
+    {
+      "label": "Guides",
+      "items": [
+        {
+          "label": "Console web (plugin Headlamp)",
+          "slug": "console-web"
+        },
+        {
+          "label": "Empreinte & comparatif (vs DC Windows)",
+          "slug": "benchmark"
+        },
+        {
+          "label": "Cycle de vie & mises à niveau",
+          "slug": "lifecycle"
+        },
+        {
+          "label": "Migration depuis un AD Windows",
+          "slug": "migration"
+        },
+        {
+          "label": "Rejoindre un poste Windows",
+          "slug": "join-windows"
+        },
+        {
+          "label": "DNS du domaine",
+          "slug": "dns"
+        },
+        {
+          "label": "Modèle de sécurité",
+          "slug": "security"
+        },
+        {
+          "label": "Modes de gestion (matrice)",
+          "slug": "modes-de-gestion"
+        },
+        {
+          "label": "Nommage et identité AD",
+          "slug": "naming-identity"
+        },
+        {
+          "label": "Métriques Prometheus",
+          "slug": "observability-metrics"
+        },
+        {
+          "label": "Journaux Windows → SIEM (OpenWEC)",
+          "slug": "observability-siem"
+        }
+      ]
+    },
+    {
+      "label": "Référence",
+      "items": [
+        {
+          "label": "SambaDomain",
+          "slug": "reference/sambadomain"
+        },
+        {
+          "label": "SambaDomainRO (RODC — lecture seule)",
+          "slug": "reference/rodc"
+        },
+        {
+          "label": "Objets d'annuaire",
+          "slug": "reference/directory"
+        },
+        {
+          "label": "SambaFileServer",
+          "slug": "reference/fileserver"
+        },
+        {
+          "label": "Sauvegarde & restauration (SambaDomainBackup / SambaDomainRestore)",
+          "slug": "reference/backup"
+        },
+        {
+          "label": "SambaGroupPolicy",
+          "slug": "reference/grouppolicy"
+        },
+        {
+          "label": "SambaTrustedCA",
+          "slug": "reference/trustedca"
+        },
+        {
+          "label": "Enrôlement de certificats (SambaCertEnrollment)",
+          "slug": "cert-enrollment"
+        },
+        {
+          "label": "Login par certificat (PKINIT)",
+          "slug": "reference/pkinit"
+        },
+        {
+          "label": "SambaRadius (RADIUS)",
+          "slug": "reference/radius"
+        },
+        {
+          "label": "SambaGMSA (comptes de service)",
+          "slug": "reference/gmsa"
+        },
+        {
+          "label": "SambaServiceAccount (fédération)",
+          "slug": "reference/serviceaccount"
+        },
+        {
+          "label": "SambaFederation (adaptateur IdP)",
+          "slug": "reference/federation"
+        },
+        {
+          "label": "Mises à jour Windows (UpdateMirror / UpdateServer / UpdateApproval)",
+          "slug": "reference/updates"
+        }
+      ]
+    },
+    {
+      "label": "Développement",
+      "items": [
+        {
+          "label": "Spéc. SambaUser",
+          "slug": "dev/sambauser"
+        },
+        {
+          "label": "Traçabilité",
+          "slug": "traceability"
+        },
+        {
+          "label": "Décisions (ADR)",
+          "slug": "decisions"
+        }
+      ]
+    }
+  ],
+  "excluded": []
+}

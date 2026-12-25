@@ -1,0 +1,42 @@
+/* Colonne de contenu plus large : la TOC de droite laissait le contenu trop
+   étroit sur grand écran. */
+:root {
+  --sl-content-width: 58rem;
+}
+
+/* Tableaux : pas de césure au milieu d'un mot dans les en-têtes/cellules
+   (évitait « Spécificat-ion », « Licenc-e », « Apache-2.0 » sur colonnes étroites). */
+.sl-markdown-content table th,
+.sl-markdown-content table td {
+  -webkit-hyphens: none;
+  hyphens: none;
+  overflow-wrap: normal;
+}
+
+/* Corps des pages en justifié (paragraphes et listes). hyphens: auto évite les
+   grands blancs inter-mots ; les pages portent lang=fr/en, donc la césure
+   utilise le bon dictionnaire. Les cellules de tableau gardent leur réglage. */
+.sl-markdown-content p,
+.sl-markdown-content li {
+  text-align: justify;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+
+/* Code inline : jamais de césure (le corps justifié ci-dessus a hyphens:auto,
+   dont le code héritait -> « SambaDNS-Record » sur écran étroit). On coupe la
+   césure et on autorise un repli sans tiret si nécessaire. */
+.sl-markdown-content :not(pre) > code {
+  -webkit-hyphens: none;
+  hyphens: none;
+  overflow-wrap: anywhere;
+}
+
+/* ...SAUF dans les tableaux : « anywhere » coupe les identifiants en plein
+   milieu (« domainRef.nam » / « e ») et le navigateur écrase alors la colonne.
+   Dans une cellule, le code ne se brise qu'aux coupures naturelles : la colonne
+   s'élargit pour contenir le nom de champ au lieu de l'écraser. */
+.sl-markdown-content table :not(pre) > code {
+  overflow-wrap: normal;
+  word-break: normal;
+}

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 184" role="img"
+     aria-label="SambaServiceAccount (compte + keytab) est consommé par SambaFederation, qui rend la config de fédération ; l'IdP (Keycloak) applique cette config et parle à Samba AD en LDAP (recherche + bind) et, en option, en Kerberos/SPNEGO pour le SSO. L'opérateur ne déploie ni ne configure l'IdP.">
+  <style>text{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}</style>
+  <defs>
+    <marker id="fd-arrow" markerWidth="9" markerHeight="9" refX="6" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#3B82F6"/></marker>
+  </defs>
+  <rect x="1" y="1" width="758" height="182" rx="16" fill="#F8FAFC" stroke="#E5E9F0" stroke-width="1"/>
+
+  <!-- SambaServiceAccount -->
+  <rect x="10" y="24" width="148" height="100" rx="12" fill="#FFFFFF" stroke="#0F1B2D" stroke-width="1.5"/>
+  <g transform="translate(62,34) scale(0.6875)"><polygon points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92" fill="#0F9D8A" stroke="#0F9D8A" stroke-width="3" stroke-linejoin="round"/><g transform="translate(0 1.5)"><path d="M32 19 V15" stroke="#F6F7F9" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="14" r="2.3" fill="#F6F7F9"/><rect x="24" y="18.5" width="16" height="13.5" rx="4" fill="#F6F7F9"/><circle cx="28.7" cy="25" r="1.8" fill="#0F9D8A"/><circle cx="35.3" cy="25" r="1.8" fill="#0F9D8A"/><path d="M19 46 V41.5 A6 6 0 0 1 25 35.5 H39 A6 6 0 0 1 45 41.5 V46 Z" fill="#F6F7F9"/></g></g>
+  <text x="84" y="102" text-anchor="middle" fill="#0F1B2D" font-size="11.5" font-weight="700">SambaServiceAccount</text>
+  <text x="84" y="117" text-anchor="middle" fill="#556070" font-size="10">compte · keytab</text>
+
+  <line x1="158" y1="74" x2="174" y2="74" stroke="#3B82F6" stroke-width="2" marker-end="url(#fd-arrow)"/>
+
+  <!-- SambaFederation -->
+  <rect x="174" y="24" width="148" height="100" rx="12" fill="#FFFFFF" stroke="#0F1B2D" stroke-width="1.5"/>
+  <g transform="translate(226,34) scale(0.6875)" fill="none"><polygon points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92" fill="#E0680A" stroke="#E0680A" stroke-width="3" stroke-linejoin="round"/><g transform="translate(0 1.5)"><circle cx="26" cy="32" r="8.5" stroke="#F6F7F9" stroke-width="3.5"/><circle cx="38" cy="32" r="8.5" stroke="#F6F7F9" stroke-width="3.5"/></g></g>
+  <text x="248" y="102" text-anchor="middle" fill="#0F1B2D" font-size="12" font-weight="700">SambaFederation</text>
+  <text x="248" y="117" text-anchor="middle" fill="#556070" font-size="10">rend la config</text>
+
+  <line x1="322" y1="74" x2="338" y2="74" stroke="#3B82F6" stroke-width="2" marker-end="url(#fd-arrow)"/>
+
+  <!-- IdP (Keycloak) -->
+  <rect x="338" y="24" width="148" height="100" rx="12" fill="#FFFFFF" stroke="#0F1B2D" stroke-width="1.5"/>
+  <g transform="translate(394,40)" fill="none" stroke="#7A5AE0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="9" cy="12" r="8"/><path d="M17 12 H38 M31 12 V19 M38 12 V18"/>
+  </g>
+  <text x="412" y="102" text-anchor="middle" fill="#0F1B2D" font-size="12.5" font-weight="700">IdP (Keycloak)</text>
+  <text x="412" y="117" text-anchor="middle" fill="#556070" font-size="10">applique la config</text>
+
+  <line x1="486" y1="74" x2="596" y2="74" stroke="#3B82F6" stroke-width="2" marker-end="url(#fd-arrow)"/>
+  <text x="542" y="64" text-anchor="middle" fill="#556070" font-size="10">LDAP (bind)</text>
+  <text x="542" y="90" text-anchor="middle" fill="#8A94A3" font-size="10">Kerberos (SSO)</text>
+
+  <!-- Samba AD -->
+  <rect x="598" y="24" width="148" height="100" rx="12" fill="#FFFFFF" stroke="#0F1B2D" stroke-width="1.5"/>
+  <g transform="translate(650,34) scale(0.6875)"><polygon points="32,4 54.67,14.92 60.27,39.45 44.58,59.13 19.42,59.13 3.73,39.45 9.33,14.92" fill="#3B82F6" stroke="#3B82F6" stroke-width="3" stroke-linejoin="round"/><g transform="translate(0 1.5)"><path d="M20 46 V23 H25 V27 H29.5 V23 H34.5 V27 H39 V23 H44 V46 Z" fill="#F6F7F9"/><rect x="28.5" y="35" width="7" height="11" rx="3.5" fill="#3B82F6"/></g></g>
+  <text x="672" y="102" text-anchor="middle" fill="#0F1B2D" font-size="13" font-weight="700">Samba AD</text>
+  <text x="672" y="117" text-anchor="middle" fill="#556070" font-size="10">source d'identité</text>
+
+  <text x="380" y="160" text-anchor="middle" fill="#556070" font-size="11" font-style="italic">L'opérateur ne déploie ni ne configure l'IdP — SambaFederation rend seulement la config, référençant les Secrets du compte de service.</text>
+</svg>

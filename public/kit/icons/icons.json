@@ -1,0 +1,186 @@
+[
+  {
+    "kind": "SambaDomain",
+    "short": "sd",
+    "role": "Le domaine et ses DC",
+    "family": "Cœur du domaine",
+    "color": "#3B82F6",
+    "file": "svg/samba-domain.svg"
+  },
+  {
+    "kind": "SambaDomainRO",
+    "short": "sdro",
+    "role": "Contrôleur en lecture seule",
+    "family": "Cœur du domaine",
+    "color": "#3B82F6",
+    "file": "svg/samba-domain-ro.svg"
+  },
+  {
+    "kind": "SambaTrust",
+    "short": "st",
+    "role": "Approbation entre forêts",
+    "family": "Cœur du domaine",
+    "color": "#3B82F6",
+    "file": "svg/samba-trust.svg"
+  },
+  {
+    "kind": "SambaOrganizationalUnit",
+    "short": "sou",
+    "role": "OU",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-organizational-unit.svg"
+  },
+  {
+    "kind": "SambaUser",
+    "short": "su",
+    "role": "Utilisateur",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-user.svg"
+  },
+  {
+    "kind": "SambaGroup",
+    "short": "sg",
+    "role": "Groupe",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-group.svg"
+  },
+  {
+    "kind": "SambaComputer",
+    "short": "scomp",
+    "role": "Compte machine",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-computer.svg"
+  },
+  {
+    "kind": "SambaDNSRecord",
+    "short": "sdns",
+    "role": "Enregistrement DNS",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-dns-record.svg"
+  },
+  {
+    "kind": "SambaGroupPolicy",
+    "short": "sgp",
+    "role": "GPO",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-group-policy.svg"
+  },
+  {
+    "kind": "SambaPasswordPolicy",
+    "short": "spp",
+    "role": "Politique de mot de passe",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-password-policy.svg"
+  },
+  {
+    "kind": "SambaServiceAccount",
+    "short": "",
+    "role": "Compte de service",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-service-account.svg"
+  },
+  {
+    "kind": "SambaGMSA",
+    "short": "sgmsa",
+    "role": "Compte géré, rotation auto",
+    "family": "Objets d'annuaire",
+    "color": "#0F9D8A",
+    "file": "svg/samba-gmsa.svg"
+  },
+  {
+    "kind": "SambaFileServer",
+    "short": "sfs",
+    "role": "Partage SMB",
+    "family": "Services membres",
+    "color": "#E0680A",
+    "file": "svg/samba-file-server.svg"
+  },
+  {
+    "kind": "SambaRadius",
+    "short": "srad",
+    "role": "RADIUS",
+    "family": "Services membres",
+    "color": "#E0680A",
+    "file": "svg/samba-radius.svg"
+  },
+  {
+    "kind": "SambaFederation",
+    "short": "",
+    "role": "Passerelle vers un IdP",
+    "family": "Services membres",
+    "color": "#E0680A",
+    "file": "svg/samba-federation.svg"
+  },
+  {
+    "kind": "SambaCertEnrollment",
+    "short": "sce",
+    "role": "Enrôlement de certificats",
+    "family": "PKI et certificats",
+    "color": "#7A5AE0",
+    "file": "svg/samba-cert-enrollment.svg"
+  },
+  {
+    "kind": "SambaCertRevocation",
+    "short": "scr",
+    "role": "Révocation",
+    "family": "PKI et certificats",
+    "color": "#7A5AE0",
+    "file": "svg/samba-cert-revocation.svg"
+  },
+  {
+    "kind": "SambaTrustedCA",
+    "short": "stca",
+    "role": "Ancre de confiance",
+    "family": "PKI et certificats",
+    "color": "#7A5AE0",
+    "file": "svg/samba-trusted-ca.svg"
+  },
+  {
+    "kind": "SambaDomainBackup",
+    "short": "sdb",
+    "role": "Sauvegarde",
+    "family": "Sauvegarde et restauration",
+    "color": "#8A5A3C",
+    "file": "svg/samba-domain-backup.svg"
+  },
+  {
+    "kind": "SambaDomainRestore",
+    "short": "sdr",
+    "role": "Restauration",
+    "family": "Sauvegarde et restauration",
+    "color": "#8A5A3C",
+    "file": "svg/samba-domain-restore.svg"
+  },
+  {
+    "kind": "UpdateMirror",
+    "short": "updmir",
+    "role": "Miroir amont",
+    "family": "Mises à jour Windows",
+    "color": "#F2B01E",
+    "file": "svg/update-mirror.svg"
+  },
+  {
+    "kind": "UpdateServer",
+    "short": "updsrv",
+    "role": "Serveur de mises à jour",
+    "family": "Mises à jour Windows",
+    "color": "#F2B01E",
+    "file": "svg/update-server.svg"
+  },
+  {
+    "kind": "UpdateApproval",
+    "short": "updappr",
+    "role": "Approbation d'une mise à jour",
+    "family": "Mises à jour Windows",
+    "color": "#F2B01E",
+    "file": "svg/update-approval.svg"
+  }
+]
