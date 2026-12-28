@@ -143,7 +143,7 @@ smbclient -L dc-0.corp.example.org --use-kerberos=required
 
 ## Et ensuite
 
-Ce domaine démarre en mode `Detached` : l'opérateur gère le contrôleur mais n'écrit pas dans l'annuaire. Pour déclarer utilisateurs, groupes, OU et DNS en ressources Kubernetes, passez-le en `Managed`.
+Ce domaine démarre en mode `Detached` (le défaut) : l'opérateur gère le contrôleur mais n'écrit pas dans l'annuaire. Pour déclarer utilisateurs, groupes, OU et DNS en ressources Kubernetes, **créez le domaine avec `management: Managed`**. Le passage `Detached → Managed` n'est pas autorisé : seul `Managed → Detached` l'est (on peut verrouiller un domaine une fois prêt, jamais accorder en silence les droits d'écriture annuaire à un domaine déjà en service).
 
 - [Modes de gestion](/modes-de-gestion/) — ce que permettent `Detached` et `Managed`.
 - [Objets d'annuaire](/reference/directory/) — utilisateurs, groupes, OU, DNS.

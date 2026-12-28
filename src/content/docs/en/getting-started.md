@@ -143,7 +143,7 @@ smbclient -L dc-0.corp.example.org --use-kerberos=required
 
 ## What's next
 
-This domain starts in `Detached` mode: the operator manages the controller but does not write to the directory. To declare users, groups, OUs and DNS as Kubernetes resources, switch it to `Managed`.
+This domain starts in `Detached` mode (the default): the operator manages the controller but does not write to the directory. To declare users, groups, OUs and DNS as Kubernetes resources, **create the domain with `management: Managed`**. Switching `Detached → Managed` is not allowed: only `Managed → Detached` is (you can lock a domain down once it is ready, but directory-write rights are never silently granted to a live domain).
 
 - [Management modes](/en/modes-de-gestion/) — what `Detached` and `Managed` allow.
 - [Directory objects](/en/reference/directory/) — users, groups, OUs, DNS.
