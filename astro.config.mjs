@@ -160,7 +160,7 @@ export default defineConfig({
 				},
 				{ label: 'Propriété intellectuelle et licences', slug: 'legal', translations: { en: 'Intellectual property and licenses' } },
 				],
-				components: { Footer: './src/components/Footer.astro' },
+				components: { Footer: './src/components/Footer.astro', Head: './src/components/Head.astro' },
 		}),
 	],
 });

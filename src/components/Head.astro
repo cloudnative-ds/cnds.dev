@@ -1,0 +1,35 @@
+---
+// Extends Starlight's default <head> with JSON-LD structured data:
+//  - WebSite (site identity, shown site-wide)
+//  - BreadcrumbList (per page, from the URL hierarchy) so results can show the trail.
+// Defensive: any missing route data only degrades the breadcrumb names, never breaks the build.
+import Default from '@astrojs/starlight/components/Head.astro';
+
+const SITE = 'https://cnds.dev';
+const route = (Astro.locals as any).starlightRoute ?? (Astro.props as any);
+const pageTitle: string | undefined = route?.entry?.data?.title;
+const lang: string = route?.lang ?? 'fr';
+
+const website = {
+	'@context': 'https://schema.org',
+	'@type': 'WebSite',
+	name: 'CNDS',
+	url: SITE + '/',
+	inLanguage: lang,
+};
+
+const segs = Astro.url.pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+let acc = SITE;
+const items: any[] = [{ '@type': 'ListItem', position: 1, name: 'CNDS', item: SITE + '/' }];
+segs.forEach((s, i) => {
+	acc += '/' + s;
+	const isLast = i === segs.length - 1;
+	items.push({ '@type': 'ListItem', position: i + 2, name: isLast && pageTitle ? pageTitle : s, item: acc + '/' });
+});
+const breadcrumb = segs.length
+	? { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: items }
+	: null;
+---
+<Default><slot /></Default>
+<script type="application/ld+json" set:html={JSON.stringify(website)} />
+{breadcrumb && <script type="application/ld+json" set:html={JSON.stringify(breadcrumb)} />}
