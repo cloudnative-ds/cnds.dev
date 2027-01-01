@@ -2,14 +2,14 @@
 title: "SambaFileServer"
 ---
 
-`SambaFileServer` (`cnds.dev/v1alpha1`, nom court `sfs`) déploie un serveur de fichiers SMB **membre** d'un domaine : il n'héberge aucune copie de l'annuaire, il demande au DC les tickets Kerberos et l'appartenance aux groupes, et sert des partages dont les droits suivent des groupes AD.
+`SambaFileServer` (`cnds.dev/v1alpha1`, short name `sfs`) deploys an SMB file server that is a **member** of a domain: it hosts no copy of the directory, it asks the DC for Kerberos tickets and group membership, and serves shares whose rights follow AD groups.
 
-## Deux sources de domaine
+## Two domain sources
 
-Exactement une des deux :
+Exactly one of the two:
 
-- **`domainRef`** : un `SambaDomain` géré par cet opérateur, dans le même namespace.
-- **`externalDomain`** : un domaine géré ailleurs, rejoint avec des identifiants d'un Secret.
+- **`domainRef`**: a `SambaDomain` managed by this operator, in the same namespace.
+- **`externalDomain`**: a domain managed elsewhere, joined with credentials from a Secret.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -18,7 +18,7 @@ metadata:
   name: files
   namespace: ad
 spec:
-  domainRef:  # OU externalDomain ci-dessous
+  domainRef:  # OR externalDomain below
     name: corp
   shares:
     - name: projets
@@ -28,63 +28,63 @@ spec:
       readOnlyGroups:  [{name: stagiaires}]
 ```
 
-Domaine externe :
+External domain:
 
 ```yaml
 spec:
   externalDomain:
     realm: CORP.EXAMPLE.ORG
     netbiosName: CORP
-    dcAddresses: [192.168.10.10]    # DNS/DC que le membre interroge
-    joinSecretRef:  # clés: username, password (consommées une fois)
+    dcAddresses: [192.168.10.10]    # DNS/DC the member queries
+    joinSecretRef:  # keys: username, password (consumed once)
       name: join-creds
 ```
 
-## Champs
+## Fields
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `domainRef` / `externalDomain` | Source du domaine (exactement une ; règle d'admission). |
-| `shares[].name` | Nom du partage et de son répertoire. |
-| `hibernation` | `true` supprime le pod du serveur de fichiers et **garde les PVC** des partages ; retirer le champ recrée le pod sur ses volumes. Voir [Hibernation](/lifecycle/#hibernation). |
-| `shares[].storage` | Volume du partage (`ReadWriteOnce`). Conservé à la suppression du serveur. |
-| `shares[].storage.size` | Taille du volume du partage (défaut **2Gi**). |
-| `shares[].storage.storageClassName` | Classe de stockage du volume du partage (défaut : classe par défaut du cluster). |
-| `shares[].readWriteGroups` | Groupes AD en lecture-écriture. |
-| `shares[].readOnlyGroups` | Groupes AD en lecture seule. |
-| `replicas` | Nombre de pods serveur de fichiers (défaut `1`). Mono-réplique en v0.1. |
-| `security.profile` / `security.overrides` | `Hardened` (défaut) ou `Compatible`, + surcharges `smb.conf`. Les paramètres qui **exécutent des commandes** (`root preexec`, `panic action`…) et les noms de partage réservés (`global`, `homes`) sont **refusés** ; une surcharge qui affaiblit un paramètre durci lève `SecurityProfileWeakened`. |
-| `network.dcAddressing` | `LoadBalancer` (défaut) ou `ClusterIP` : type du Service du serveur, dont l'adresse est enregistrée dans la zone AD. |
-| `network.dcService` / `dcServiceOverrides[]` | `annotations`, `labels`, `loadBalancerClass` du Service (p. ex. fixer l'IP via `lbipam.cilium.io/ips`). Voir [DNS du domaine](/dns/#fixer-lip-du-dc). |
-| `scheduling`, `resources`, `image` | Comme pour `SambaDomain`. |
+| `domainRef` / `externalDomain` | Domain source (exactly one; admission rule). |
+| `shares[].name` | Name of the share and of its directory. |
+| `hibernation` | `true` deletes the file server pod and **keeps the share PVCs**; dropping the field recreates the pod on its volumes. See [Hibernation](/lifecycle/#hibernation). |
+| `shares[].storage` | Share volume (`ReadWriteOnce`). Kept when the server is deleted. |
+| `shares[].storage.size` | Size of the share volume (default **2Gi**). |
+| `shares[].storage.storageClassName` | Storage class of the share volume (default: the cluster's default class). |
+| `shares[].readWriteGroups` | AD groups with read-write access. |
+| `shares[].readOnlyGroups` | AD groups with read-only access. |
+| `replicas` | Number of file server pods (default `1`). Single-replica in v0.1. |
+| `security.profile` / `security.overrides` | `Hardened` (default) or `Compatible`, + `smb.conf` overrides. Parameters that **run commands** (`root preexec`, `panic action`…) and the reserved share names (`global`, `homes`) are **refused**; an override that weakens a hardened parameter raises `SecurityProfileWeakened`. |
+| `network.dcAddressing` | `LoadBalancer` (default) or `ClusterIP`: type of the server's Service, whose address is registered in the AD zone. |
+| `network.dcService` / `dcServiceOverrides[]` | `annotations`, `labels`, `loadBalancerClass` of the Service (e.g. to pin the IP via `lbipam.cilium.io/ips`). See [Domain DNS](/dns/#pin-the-dc-ip). |
+| `scheduling`, `resources`, `image` | As for `SambaDomain`. |
 
-## Fonctionnement
+## How it works
 
-- Le serveur rejoint le domaine en Kerberos (le profil durci bloque NTLM). Pour un domaine **Managed**, le join utilise un compte délégué à privilège minimal (`cnds-joiner`) plutôt qu'Administrator : le compte machine atterrit dans une OU `machines` dédiée, puis l'agent du DC neutralise le compte de join (propriétaire basculé vers Domain Admins, droits du joiner retirés). Pour un domaine **Detached** — ou via l'annotation de secours `cnds.dev/join-with-admin` — le join utilise Administrator, signalé par un Event `AdministratorJoin`.
-- Le compte machine persiste sur un volume d'état ; le mot de passe n'est pas relu. S'il **perd son état** (PVC supprimé) ou si le CR est recréé sous le même nom, l'opérateur ré-active le bootstrap et l'agent nettoie le compte résiduel pour que le serveur **rejoigne** proprement.
-- Il est joignable par un **Service** ; son nom AD (`<nom>.<realm>`) est enregistré sur l'adresse du Service. Les clients s'authentifient en Kerberos.
-- Les droits de chaque partage sont posés en ACL NT (`user.NTACL`) à partir des groupes déclarés : un membre de `readWriteGroups` écrit, un membre de `readOnlyGroups` lit seulement, les autres sont refusés.
-- Sans privilège (7 capabilities), comme le DC.
+- The server joins the domain over Kerberos (the hardened profile blocks NTLM). For a **Managed** domain, the join uses a least-privilege delegated account (`cnds-joiner`) rather than Administrator: the machine account lands in a dedicated `machines` OU, then the DC agent neutralizes the join account (owner switched to Domain Admins, joiner's rights removed). For a **Detached** domain — or via the fallback annotation `cnds.dev/join-with-admin` — the join uses Administrator, signaled by an `AdministratorJoin` Event.
+- The machine account persists on a state volume; the password is not re-read. If it **loses its state** (PVC deleted) or if the CR is recreated under the same name, the operator re-enables the bootstrap and the agent cleans up the residual account so that the server **rejoins** cleanly.
+- It is reachable through a **Service**; its AD name (`<name>.<realm>`) is registered on the Service's address. Clients authenticate over Kerberos.
+- Each share's rights are set as NT ACLs (`user.NTACL`) from the declared groups: a member of `readWriteGroups` writes, a member of `readOnlyGroups` reads only, others are denied.
+- Unprivileged (7 capabilities), like the DC.
 
-## Statut
+## Status
 
-| Condition | Signification |
+| Condition | Meaning |
 | --- | --- |
-| `Ready` | Le serveur sert ses partages. |
-| `Joined` | Le serveur est membre du domaine. |
-| `SecurityProfileWeakened` | Une surcharge affaiblit un paramètre du profil `Hardened`. La comparaison normalise les synonymes Samba (p. ex. `min protocol` pour `server min protocol`) sur les paramètres sensibles, afin qu'un alias ne contourne pas la détection. |
+| `Ready` | The server is serving its shares. |
+| `Joined` | The server is a member of the domain. |
+| `SecurityProfileWeakened` | An override weakens a parameter of the `Hardened` profile. The comparison normalizes Samba synonyms (e.g. `min protocol` for `server min protocol`) on the sensitive parameters, so that an alias does not bypass the detection. |
 
-`status.address` donne l'adresse du Service, `status.realm` le realm rejoint, `status.shares` les partages servis.
+`status.address` gives the Service's address, `status.realm` the joined realm, `status.shares` the served shares.
 
-`status.hostname` (dNSHostName, p. ex. `files.corp.example.org`) et `status.netbiosName` (p. ex. `FILES`) exposent l'**identité Active Directory** du membre, distincte du nom d'objet Kubernetes (`corp-fs-files-0`) — voir [Nommage et identité AD](/naming-identity/).
+`status.hostname` (dNSHostName, e.g. `files.corp.example.org`) and `status.netbiosName` (e.g. `FILES`) expose the member's **Active Directory identity**, distinct from the Kubernetes object name (`corp-fs-files-0`) — see [AD naming and identity](/naming-identity/).
 
-## Vérifier
+## Verify
 
-Depuis une machine jointe au domaine (qui utilise le contrôleur comme serveur DNS), accédez au partage par son **nom AD** (`<nom>.<realm>`). L'accès est **Kerberos** — un ticket `cifs/<nom>.<realm>` est émis, jamais NTLM. Un membre d'un `readWriteGroups` écrit, un membre d'un `readOnlyGroups` lit seulement :
+From a domain-joined machine (using the controller as its DNS server), reach the share by its **AD name** (`<name>.<realm>`). Access is **Kerberos** — a `cifs/<name>.<realm>` ticket is issued, never NTLM. A member of a `readWriteGroups` writes, a member of a `readOnlyGroups` reads only:
 
 ```powershell
-New-Item \\files.corp.example.org\projets\test.txt   # écriture (membre readWriteGroups)
+New-Item \\files.corp.example.org\projets\test.txt   # write (readWriteGroups member)
 klist                                                 # Server: cifs/files.corp.example.org
 ```
 
-Supprimer un `SambaFileServer` retire le pod, le Service, la configuration et le volume d'état, mais conserve les volumes des partages : les données survivent.
+Deleting a `SambaFileServer` removes the pod, the Service, the configuration and the state volume, but keeps the share volumes: the data survives.

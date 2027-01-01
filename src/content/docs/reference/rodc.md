@@ -1,10 +1,10 @@
 ---
-title: "Contrôleur en lecture seule (`SambaDomainRO`, RODC)"
+title: "Read-only domain controller (`SambaDomainRO`, RODC)"
 ---
 
-`SambaDomainRO` déploie un **RODC** (Read-Only Domain Controller) : un réplica **en lecture seule** d'un domaine inscriptible **distant** — typiquement sur un **cluster de périphérie / agence / DMZ**, contre un domaine central (un `SambaDomain` CNDS dans un autre cluster, **ou un AD Windows**).
+`SambaDomainRO` deploys a **RODC** (Read-Only Domain Controller): a **read-only** replica of a **remote** writable domain — typically on an **edge / branch-office / DMZ cluster**, against a central domain (a CNDS `SambaDomain` in another cluster, **or a Windows AD**).
 
-Un RODC détient une copie **filtrée et en lecture seule** de l'annuaire : il ne porte **aucun rôle FSMO**, **refuse les écritures** (les clients sont redirigés vers un DC inscriptible) et **ne met en cache aucun secret de compte par défaut**.
+A RODC holds a **filtered, read-only** copy of the directory: it carries **no FSMO role**, **refuses writes** (clients are redirected to a writable DC), and **caches no account secret by default**.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -12,54 +12,54 @@ kind: SambaDomainRO
 metadata:
   name: edge-lyon
 spec:
-  source:                          # le domaine inscriptible distant à répliquer
+  source:                          # the remote writable domain to replicate
     realm: CORP.EXAMPLE.ORG
     netbiosName: CORP
-    dcAddresses: [10.0.0.10]       # DC inscriptibles joignables depuis ce cluster
-    joinSecretRef:  # requis pour une source EXTERNE ; omis pour une source Managed co-localisée (voir plus bas)
+    dcAddresses: [10.0.0.10]       # writable DCs reachable from this cluster
+    joinSecretRef:  # required for an EXTERNAL source; omitted for a co-located Managed source (see below)
       name: rodc-join
-  functionalLevel: "2016"          # FL de la source ; requis si source externe à un FL > 2008_R2 (voir plus bas)
-  count: 1                         # 1..7 RODC sur ce site
-  image: icr.example/samba-dc:mssntp-rodc   # DOIT porter le patch RODC join.py
-  tls:  # issuer cert-manager du certif LDAPS
+  functionalLevel: "2016"          # source FL; required when an external source is above 2008_R2 (see below)
+  count: 1                         # 1..7 RODCs on this site
+  image: icr.example/samba-dc:mssntp-rodc   # MUST carry the RODC join.py patch
+  tls:  # cert-manager issuer for the LDAPS certificate
     issuerRef:
       name: edge-issuer
-  addressing: LoadBalancer         # LoadBalancer (défaut) | ClusterIP
+  addressing: LoadBalancer         # LoadBalancer (default) | ClusterIP
 ```
 
-Il n'y a pas de `domainRef` local : le domaine inscriptible vit ailleurs et est atteint par le réseau. La source se décrit donc comme un domaine étranger (realm, NetBIOS, adresses des DC, Secret de join), sous la même forme que [`SambaFileServer.externalDomain`](/reference/fileserver/), que la source soit CNDS ou Windows.
+There is no local `domainRef`: the writable domain lives elsewhere and is reached over the network. The source therefore describes itself as a foreign domain (realm, NetBIOS, DC addresses, join Secret), in the same form as [`SambaFileServer.externalDomain`](/reference/fileserver/), whether the source is CNDS or Windows.
 
-## Identifiants de join
+## Join credentials
 
-Joindre un RODC exige un compte à droits proches de Domain Admins **au moment du join**. CNDS fournit ce compte différemment selon la source, afin qu'aucun secret de domaine ne reste au repos :
+Joining a RODC requires an account with near-Domain Admins rights **at join time**. CNDS supplies this account differently depending on the source, so that no domain secret stays at rest:
 
-- **Source CNDS Managed, co-localisée** (un `SambaDomain` du **même namespace** sert le `source.realm`) : omettez `joinSecretRef`. L'opérateur matérialise le credential `Administrator` du domaine source dans un Secret `<nom>-rodc-join` **le temps du join seulement**, puis le supprime une fois le RODC joint (il est recréé automatiquement si le PVC est perdu). L'agent du PDC source écrit ce Secret ; l'opérateur ne fait que le supprimer.
-- **Source externe** (AD Windows, ou CNDS dans un autre cluster) : `joinSecretRef` est **requis** et porte un compte autorisé à ajouter un RODC (clés `username`/`password`). Supprimez le Secret après le join.
+- **Co-located Managed CNDS source** (a `SambaDomain` in the **same namespace** serves the `source.realm`): omit `joinSecretRef`. The operator materializes the source domain's `Administrator` credential into a `<name>-rodc-join` Secret **for the duration of the join only**, then deletes it once the RODC is joined (it is recreated automatically if the PVC is lost). The source PDC's agent writes this Secret; the operator only deletes it.
+- **External source** (Windows AD, or CNDS in another cluster): `joinSecretRef` is **required** and carries an account authorized to add a RODC (`username`/`password` keys). Delete the Secret after the join.
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `source` | requis | Le domaine inscriptible distant : `realm`, `netbiosName`, `dcAddresses[]` (≥1), et `joinSecretRef` (clés `username`/`password`, droit d'**ajouter un RODC**) — **requis pour une source externe, optionnel pour une source Managed co-localisée** (voir *Identifiants de join*). |
-| `functionalLevel` | — | Niveau fonctionnel AD de la **source** (`2008_R2`, `2012`, `2012_R2`, `2016`). Samba refuse de démarrer un DC dont le `ad dc functional level` est **sous** celui du domaine (sinon `failed to prime database`). Pour une source **Managed co-localisée**, l'opérateur l'hérite du `SambaDomain` vivant et ce champ est ignoré. Pour une source **externe** (le domaine distant est opaque), **déclarez-le** s'il est au-dessus de `2008_R2`. |
-| `count` | `1` | Nombre de RODC sur ce site (1–7). Pods nommés `<name>-<n>`. |
-| `image` | image opérateur | Image du conteneur DC. **DOIT** porter le **patch RODC `join.py` Kerberos** (`samba-dc:mssntp-rodc` ou plus récent) : la réplication filtrée se lie en Kerberos pendant que `ntlm auth = disabled`. |
-| `tls.issuerRef` | requis | Issuer cert-manager du certificat **LDAPS** servi aux clients de périphérie. |
-| `addressing` | `LoadBalancer` | Exposition de chaque RODC (et l'adresse qu'il enregistre pour lui dans la zone AD) : `LoadBalancer` (joignable par les clients edge) ou `ClusterIP`. |
-| `storage` | — | Volume de base du RODC (bloc, RWO). |
-| `placement` / `scheduling` / `resources` | — | Placement (anti-affinité douce si `count > 1`), affinité/tolerations, ressources compute. |
-| `hibernation` | `false` | **Tout-ou-rien** pour le site : `true` supprime les pods RODC en gardant leurs PVC, Services et certificats (et retire le credential de join matérialisé) ; le site passe `Ready=False`/`Hibernated`. Retirer le champ réveille les RODC depuis leurs volumes, sans rejoin. Voir [Hibernation](/lifecycle/#hibernation). |
+| `source` | required | The remote writable domain: `realm`, `netbiosName`, `dcAddresses[]` (≥1), and `joinSecretRef` (`username`/`password` keys, right to **add a RODC**) — **required for an external source, optional for a co-located Managed source** (see *Join credentials*). |
+| `functionalLevel` | — | AD functional level of the **source** domain (`2008_R2`, `2012`, `2012_R2`, `2016`). Samba refuses to start a DC whose `ad dc functional level` is **below** the domain's (otherwise `failed to prime database`). For a **co-located Managed** source the operator inherits it from the live `SambaDomain` and this field is ignored. For an **external** source (the remote domain is opaque), **declare it** when it is above `2008_R2`. |
+| `count` | `1` | Number of RODCs on this site (1–7). Pods named `<name>-<n>`. |
+| `image` | operator image | DC container image. **MUST** carry the **RODC `join.py` Kerberos patch** (`samba-dc:mssntp-rodc` or newer): filtered replication binds over Kerberos while `ntlm auth = disabled`. |
+| `tls.issuerRef` | required | cert-manager issuer for the **LDAPS** certificate served to edge clients. |
+| `addressing` | `LoadBalancer` | How each RODC is exposed (and the address it registers for itself in the AD zone): `LoadBalancer` (reachable by edge clients) or `ClusterIP`. |
+| `storage` | — | RODC base volume (block, RWO). |
+| `placement` / `scheduling` / `resources` | — | Placement (soft anti-affinity if `count > 1`), affinity/tolerations, compute resources. |
+| `hibernation` | `false` | **All-or-nothing** for the site: `true` deletes the RODC pods while keeping their PVCs, Services and certificates (and drops the materialized join credential); the site goes `Ready=False`/`Hibernated`. Dropping the field wakes the RODCs from their volumes, with no rejoin. See [Hibernation](../lifecycle/#hibernation). |
 
-## Mise en cache des secrets (Password Replication Policy)
+## Secret caching (Password Replication Policy)
 
-Par défaut, le RODC **ne cache aucun secret de compte** : le défaut de Samba **refuse tout** tant qu'un compte n'est pas ajouté au groupe **Allowed RODC Password Replication Group**. Ajoutez-y les comptes dont vous voulez autoriser l'**authentification locale** sur le site de périphérie (hors-ligne ou sans aller-retour vers le central) ; les autres sont toujours authentifiés en renvoyant au DC inscriptible.
+By default, the RODC **caches no account secret**: Samba's default **denies everything** until an account is added to the **Allowed RODC Password Replication Group**. Add to it the accounts whose **local authentication** you want to allow on the edge site (offline or without a round trip to the central site); the others are still authenticated by referring back to the writable DC.
 
-## Statut
+## Status
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `sourceRealm` | Le realm répliqué (affichage). |
-| `rodcs[]` | Par réplica : `name`, `netbiosName` (`UPPER(name)-<n>`), `address` (IP LB ou ClusterIP enregistrée dans la zone AD). |
-| `conditions` | `Ready` quand les RODC répliquent et servent. |
+| `sourceRealm` | The replicated realm (display). |
+| `rodcs[]` | Per replica: `name`, `netbiosName` (`UPPER(name)-<n>`), `address` (LB IP or ClusterIP registered in the AD zone). |
+| `conditions` | `Ready` when the RODCs replicate and serve. |
 
-Voir aussi : pour reprendre une forêt existante en promouvant des DC inscriptibles, [Migration](/migration/) ; pour un serveur de fichiers membre d'un AD externe, [`SambaFileServer`](/reference/fileserver/).
+See also: to take over an existing forest by promoting writable DCs, [Migration](/migration/); for a file server that is a member of an external AD, [`SambaFileServer`](/reference/fileserver/).

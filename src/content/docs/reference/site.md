@@ -2,11 +2,11 @@
 title: "SambaSite"
 ---
 
-`SambaSite` déclare un **site Active Directory** et les **sous-réseaux** (CIDR) qui lui sont rattachés. L'AD associe l'IP d'un client à un sous-réseau, donc à un site, pour que les membres du domaine (et le DC-Locator) préfèrent un contrôleur de domaine de **leur propre site**. Un domaine démarre avec un seul `Default-First-Site-Name` ; on crée des sites pour un domaine **multi-sous-réseaux** (ou **multi-cluster**). Mode `Managed`.
+`SambaSite` declares an **Active Directory site** and the **subnets** (CIDR) mapped to it. AD matches a client's IP to a subnet, and so to a site, so domain members (and the DC-Locator) prefer a domain controller in **their own site**. A domain starts with a single `Default-First-Site-Name`; create sites to make a **multi-subnet** (or **multi-cluster**) domain site-aware. `Managed` mode.
 
-![DC-Locator site-aware : le poste 10.0.2.42 est associé au sous-réseau 10.0.2.0/24, donc au site Lyon, et dirigé vers le DC local dc-lyon plutôt que dc-paris. SambaSite déclare les sites et sous-réseaux ; dcs[].site place chaque DC dans son site.](/assets/sites-flow.svg)
+![Site-aware DC-Locator: the client 10.0.2.42 is matched to subnet 10.0.2.0/24, so to the Lyon site, and directed to the local DC dc-lyon rather than dc-paris. SambaSite declares the sites and subnets; dcs[].site places each DC in its site.](/assets/sites-flow-en.svg)
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -24,30 +24,30 @@ spec:
   deletionPolicy: Delete
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef.name` | — | Le `SambaDomain` servi (même namespace). |
-| `name` | — | Nom du site (CN sous `CN=Sites,CN=Configuration`), p. ex. `Paris`. **Immuable.** |
-| `subnets[]` | — | Sous-réseaux (CIDR, IPv4 ou IPv6) rattachés au site. L'ensemble est **imposé** : un sous-réseau retiré de la liste est délié. Un sous-réseau appartient à **un seul** site. |
-| `deletionPolicy` | `Delete` | `Delete` supprime le site et ses sous-réseaux ; `Orphan` les laisse. `Default-First-Site-Name` n'est **jamais** supprimé. |
+| `domainRef.name` | — | The served `SambaDomain` (same namespace). |
+| `name` | — | Site name (the CN under `CN=Sites,CN=Configuration`), e.g. `Paris`. **Immutable.** |
+| `subnets[]` | — | Subnets (CIDR, IPv4 or IPv6) mapped to the site. The set is **enforced**: a subnet dropped from the list is unbound. A subnet belongs to **one** site. |
+| `deletionPolicy` | `Delete` | `Delete` removes the site and its subnets; `Orphan` leaves them. `Default-First-Site-Name` is **never** removed. |
 
-## Comportement
+## Behavior
 
-Le site et ses sous-réseaux sont réconciliés par l'agent (**PDC** uniquement) via `samba-tool sites`, de façon idempotente (l'état est lu dans l'annuaire, seules les différences sont écrites). Un sous-réseau lié hors-bande à ce site mais absent de la liste est délié.
+The site and its subnets are reconciled by the agent (**PDC** only) via `samba-tool sites`, idempotently (state is read from the directory, only differences are written). A subnet bound out-of-band to this site but absent from the list is unbound.
 
-À la suppression, l'agent retire les sous-réseaux puis le site. Un site qui **héberge encore un DC** ne peut pas être supprimé (`samba-tool` refuse) : la ressource reste `Ready=False` jusqu'à ce que le DC en soit sorti.
+On deletion the agent removes the subnets, then the site. A site that **still holds a DC** cannot be removed (`samba-tool` refuses): the resource stays `Ready=False` until the DC is moved out.
 
-Pour **placer un DC** dans un site, posez [`SambaDomain.spec.dcs[].site`](/reference/sambadomain/#plusieurs-dc-multi-dc) sur le jeu de DC : le DC rejoint directement le site (le premier DC provisionné reste, lui, dans `Default-First-Site-Name`).
+To **place a DC** in a site, set [`SambaDomain.spec.dcs[].site`](/reference/sambadomain/#multiple-dcs-multi-dc) on the DC set: the DC joins straight into the site (the first provisioned DC stays in `Default-First-Site-Name`).
 
-:::note[Enregistrements SRV par site]
-Une fois des DC présents dans un site, Samba publie les enregistrements `_ldap._tcp.<site>._sites.<domaine>` qui rendent le DC-Locator *site-aware* : un client dont l'IP tombe dans un sous-réseau du site est dirigé vers un DC de ce site.
+:::note[Per-site SRV records]
+Once DCs are present in a site, Samba publishes the `_ldap._tcp.<site>._sites.<domain>` records that make the DC-Locator site-aware: a client whose IP falls in a subnet of the site is directed to a DC in that site.
 :::
 
 ## `status`
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `appliedSubnets[]` | Les sous-réseaux effectivement liés au site. |
-| `conditions[]` | `Ready` et sa raison (`DomainDetached`, site non vide à la suppression…). |
+| `appliedSubnets[]` | The subnets actually bound to the site. |
+| `conditions[]` | `Ready` and its reason (`DomainDetached`, non-empty site on deletion…). |

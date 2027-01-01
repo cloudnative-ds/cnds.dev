@@ -1,40 +1,40 @@
 ---
-title: "Mises à jour Windows (remplacement WSUS)"
+title: "Windows updates (WSUS replacement)"
 ---
 
-:::note[Composant équivalent Microsoft]
-CNDS couvre les fonctions de WSUS via les protocoles publiquement documentés `MS-WUSP` et `MS-WSUSSS`, sans code ni rétro-ingénierie Microsoft. `WSUS` et `Windows` sont des marques de Microsoft. Voir [propriété intellectuelle et licences](/legal/).
+:::note[Microsoft-equivalent component]
+CNDS covers the functions of WSUS through the publicly documented `MS-WUSP` and `MS-WSUSSS` protocols, with no Microsoft code or reverse engineering. `WSUS` and `Windows` are trademarks of Microsoft. See [intellectual property and licenses](/legal/).
 :::
 
-CNDS **permet de servir aux machines du domaine un catalogue hors-ligne de mises à jour Windows officielles**, **sans WSUS** — ni IIS, ni SQL Server — y compris en **airgap** ; ce sont les postes qui s'actualisent via leur agent Windows Update. Un serveur compatible **MS-WUSP** écrit en Go sert les mêmes fragments de métadonnée que Windows Update ; un miroir parle **MS-WSUSSS** pour récupérer métadonnée et contenu depuis Microsoft. Trois ressources (`cnds.dev/v1alpha1`) composent le sous-système ; leurs champs sont détaillés dans la [référence](/reference/updatemirror/).
+CNDS **can serve the domain's machines an offline catalog of official Windows updates**, **without WSUS** — no IIS, no SQL Server — including **air-gapped**; the machines update themselves through their Windows Update Agent. An **MS-WUSP**-compatible server written in Go serves the same metadata fragments as Windows Update; a mirror speaks **MS-WSUSSS** to fetch metadata and content from Microsoft. Three resources (`cnds.dev/v1alpha1`) make up the subsystem; their fields are detailed in the [reference](/reference/updatemirror/).
 
-## Modèle à deux zones (airgap)
+## Two-zone model (airgap)
 
-![Modèle airgap à deux zones : UpdateMirror (zone Internet) écrit la destination, répliquée à travers l'airgap, lue par UpdateServer (zone isolée) qui sert les postes en MS-WUSP ; UpdateApproval sélectionne les KB.](/assets/updates-flow.svg)
+![Two-zone airgap model: UpdateMirror (Internet zone) writes the destination, replicated across the airgap, read by UpdateServer (isolated zone) which serves machines over MS-WUSP; UpdateApproval selects the KBs.](/assets/updates-flow-en.svg)
 
-Le sous-système sépare une **zone Internet** d'une **zone isolée** :
+The subsystem separates an **Internet zone** from an **isolated zone**:
 
-- **`UpdateMirror`** (zone Internet, `CronJob`) met en miroir la métadonnée et le contenu depuis Microsoft et les écrit dans une **destination** unique.
-- La **destination** est **répliquée à travers l'airgap** vers la zone isolée.
-- **`UpdateServer`** (zone isolée, `Deployment` + Service) lit cette même destination et sert les postes en **MS-WUSP** (`:8530`).
-- **`UpdateApproval`** choisit les mises à jour offertes — par KB, GUID ou classification — et à quels **anneaux** de clients (p. ex. Test → Pilote → Production). Rien n'est offert tant que ce n'est pas approuvé.
+- **`UpdateMirror`** (Internet zone, `CronJob`) mirrors metadata and content from Microsoft and writes them to a single **destination**.
+- The **destination** is **replicated across the airgap** to the isolated zone.
+- **`UpdateServer`** (isolated zone, `Deployment` + Service) reads that same destination and serves machines over **MS-WUSP** (`:8530`).
+- **`UpdateApproval`** selects which updates are offered — by KB, GUID or classification — and to which client **rings** (e.g. Test → Pilot → Production). Nothing is offered until it is approved.
 
-Le miroir est un `CronJob` (les mises à jour arrivent par vagues, un pull périodique suffit) ; le serveur, un `Deployment` permanent.
+The mirror is a `CronJob` (updates arrive in waves, a periodic pull is enough); the server is a long-running `Deployment`.
 
-## Stockage et traversée de l'airgap
+## Storage and airgap crossing
 
-La destination est un backend unique servi en **HTTP Range** (requis par BITS et la WUA) : **S3/Ceph** (ObjectBucketClaim), **registre OCI**, ou **PVC local**. La traversée de l'airgap est un **geste d'ops**, pas orchestré par l'opérateur : réplication de registre (`oras cp`, Zot, Harbor), synchronisation de bucket, ou support physique.
+The destination is a single backend served over **HTTP Range** (required by BITS and the WUA): **S3/Ceph** (ObjectBucketClaim), **OCI registry**, or **local PVC**. Crossing the airgap is an **ops action**, not orchestrated by the operator: registry replication (`oras cp`, Zot, Harbor), bucket sync, or physical media.
 
-Pour un airgap strict, le binaire **`update-mirror` tourne seul, hors cluster** (`--local-dir`) : il produit une arborescence transportable sur support physique vers la zone isolée, sans opérateur ni S3. En demi-airgap, miroir et serveur visent la même destination, sans réplication.
+For a strict airgap, the **`update-mirror` binary runs standalone, outside the cluster** (`--local-dir`): it produces a tree you carry on physical media to the isolated zone, with no operator and no S3. In a half-airgap, mirror and server target the same destination, with no replication.
 
-## Intégrité : catalogue signé
+## Integrity: signed catalog
 
-Le miroir **signe** le catalogue publié (cosign, referrer OCI 1.1) ; la zone isolée **vérifie** la signature avant de servir. À clé et airgap-native : pas de Fulcio, pas de Rekor, aucun réseau hors du registre.
+The mirror **signs** the published catalog (cosign, OCI 1.1 referrer); the isolated zone **verifies** the signature before serving. Key-based and airgap-native: no Fulcio, no Rekor, no network beyond the registry.
 
-## Diriger les postes
+## Pointing machines
 
-Les postes scannent le serveur via une **GPO Windows Update** (URL du serveur + anneau de ciblage), que la [console web](/console-web/) pose en un clic (« Diriger les postes vers ce serveur »).
+Machines scan the server through a **Windows Update GPO** (server URL + targeting ring), which the [web console](/console-web/) sets in one click ("Direct workstations to this server").
 
-## Aller plus loin
+## Going further
 
-Champs des CRD et détails : **[UpdateMirror](/reference/updatemirror/)**, **[UpdateServer](/reference/updateserver/)**, **[UpdateApproval](/reference/updateapproval/)**, **[Stockage, OCI & signature](/reference/updates-storage/)**.
+CRD fields and details: **[UpdateMirror](/reference/updatemirror/)**, **[UpdateServer](/reference/updateserver/)**, **[UpdateApproval](/reference/updateapproval/)**, **[Storage, OCI & signing](/reference/updates-storage/)**.

@@ -2,9 +2,9 @@
 title: "UpdateServer"
 ---
 
-> Vue d'ensemble du sous-système : [Mises à jour Windows (remplacement WSUS)](/windows-updates/). Stockage, backend OCI, signature et observabilité : [Stockage, OCI & signature](/reference/updates-storage/).
+> Subsystem overview: [Windows updates (WSUS replacement)](/windows-updates/). Storage, OCI backend, signing and observability: [Storage, OCI & signing](/reference/updates-storage/).
 
-`UpdateServer` (`updsrv`) vit dans la **zone isolée** : c'est l'endpoint MS-WUSP que les clients Windows scannent (déploiement `update-server` + Service), lisant la même destination que le miroir écrit. C'est un `Deployment` permanent.
+`UpdateServer` (`updsrv`) lives in the **isolated zone**: it is the MS-WUSP endpoint that Windows clients scan (`update-server` deployment + Service), reading the same destination the mirror writes. It is a permanent `Deployment`.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -13,86 +13,86 @@ metadata:
   name: corp
   namespace: ad
 spec:
-  storage:                                  # le MÊME backend que le miroir écrit
+  storage:                                  # the SAME backend the mirror writes
     oci:
       repository: icr.example.com/updates/corp
       authSecretRef:
         name: icr-pull
-      # caCertRef: {name: oci-ca}             # CA privée (airgap) : ConfigMap ca.crt
-    # objectStorage: {bucketClass: ceph-bucket}          # (S3/OBC) l'opérateur provisionne l'ObjectBucketClaim
-    # objectStorage: {existingClaim: update-store-obc}   # …ou réutilise un ObjectBucketClaim existant
+      # caCertRef: {name: oci-ca}             # private CA (airgap): ConfigMap ca.crt
+    # objectStorage: {bucketClass: ceph-bucket}          # (S3/OBC) the operator provisions the ObjectBucketClaim
+    # objectStorage: {existingClaim: update-store-obc}   # …or reuse an existing ObjectBucketClaim
   serve:
-    serviceType: LoadBalancer               # l'IP que la GPO WUServer vise
+    serviceType: LoadBalancer               # the IP the WUServer GPO targets
     port: 8530
-    includeSuperseded: false                # voir ci-dessous
+    includeSuperseded: false                # see below
 status:
   phase: Ready
   endpoint: "http://192.168.0.217:8530"     # ← GPO WUServer/WUStatusServer
   offeredUpdates: 1
 ```
 
-En mode OCI, le serveur lit l'artefact `_catalog` au démarrage (tout l'index en ~2 requêtes), puis tire la métadonnée et le contenu d'une mise à jour à la demande, en Range. Le choix du backend `storage` est détaillé dans [Stockage, OCI & signature](/reference/updates-storage/).
+In OCI mode, the server reads the `_catalog` artifact at startup (the whole index in ~2 requests), then pulls the metadata and content of an update on demand, over Range. The `storage` backend choice is detailed in [Storage, OCI & signing](/reference/updates-storage/).
 
-`spec.hibernation: true` met le Deployment du serveur à **zéro réplica** (storage, Service et approbations gardés) ; retirer le champ le relance. Voir [Hibernation](/lifecycle/#hibernation).
+`spec.hibernation: true` scales the server Deployment to **zero replicas** (storage, Service and approvals kept); dropping the field brings it back. See [Hibernation](/lifecycle/#hibernation).
 
-`serve.includeSuperseded` : par défaut le serveur n'offre que la dernière révision non supersédée de chaque mise à jour. Pour patcher un client très en retard, bloqué sous un *servicing checkpoint* dont le dernier cumulatif n'est pas installable directement, mettez `includeSuperseded: true` pour offrir aussi un cumulatif intermédiaire supersédé.
+`serve.includeSuperseded`: by default the server offers only the latest non-superseded revision of each update. To patch a very far-behind client, stuck below a *servicing checkpoint* whose latest cumulative is not directly installable, set `includeSuperseded: true` to also offer an intermediate superseded cumulative.
 
-`serve.annotations` : annotations posées sur le Service client-facing (p. ex. pour fixer l'IP LoadBalancer via l'IPAM du CNI).
+`serve.annotations`: annotations set on the client-facing Service (e.g. to pin the LoadBalancer IP via the CNI's IPAM).
 
-## Champs transverses
+## Cross-cutting fields
 
-Communs à `UpdateServer` ET `UpdateMirror` : `image` (image du conteneur, épinglée par digest ; vide = l'image par défaut configurée sur l'opérateur) ; `scheduling` (`nodeSelector`/`affinity`/`tolerations`/`priorityClassName`/`runtimeClassName` du pod) ; `resources` (requests/limits — prévoir ~1 Gi pour le pod `update-mirror`).
+Common to both `UpdateServer` and `UpdateMirror`: `image` (container image, pinned by digest; empty = the default image configured on the operator); `scheduling` (`nodeSelector`/`affinity`/`tolerations`/`priorityClassName`/`runtimeClassName` of the pod); `resources` (requests/limits — budget ~1 Gi for the `update-mirror` pod).
 
-## Canal de provenance (`update-channel`)
+## Provenance channel (`update-channel`)
 
-En airgap répliqué, le miroir écrit un registre, celui-ci est répliqué vers un autre registre que lit le serveur. Un canal de lignée confirme que le serveur sert bien le store de ce miroir. Il se pose en label `cnds.dev/update-channel` sur le `UpdateMirror` et sur l'`UpdateServer` (en YAML/GitOps ou via le champ « Canal » de la [console web](/console-web/)).
+In replicated airgap, the mirror writes a registry, which is replicated to another registry that the server reads. A lineage channel confirms that the server really serves this mirror's store. It is set as a label `cnds.dev/update-channel` on the `UpdateMirror` and on the `UpdateServer` (in YAML/GitOps or via the "Channel" field of the [web console](/console-web/)).
 
-- Le miroir estampille la valeur du canal dans le catalogue (`index.channel`, qui vit dans l'artefact `_catalog` signé) : l'opérateur lit le label du `UpdateMirror` et passe `--update-channel` au CronJob. `UpdateMirror.status.lastRun.channel` remonte ce qui est réellement dans le catalogue publié.
-- Le serveur relit le canal du store qu'il sert → `UpdateServer.status.channel`. L'opérateur le compare au label du serveur → condition `ChannelVerified` (`True`/Match, `False`/Mismatch si le store servi vient d'un autre canal, absente si le serveur n'a pas de label).
+- The mirror stamps the channel value into the catalog (`index.channel`, which lives in the cosign-signed `_catalog` artifact): the operator reads the `UpdateMirror` label and passes `--update-channel` to the CronJob. `UpdateMirror.status.lastRun.channel` surfaces what is actually in the published catalog.
+- The server re-reads the channel of the store it serves → `UpdateServer.status.channel`. The operator compares it to the server's label → condition `ChannelVerified` (`True`/Match, `False`/Mismatch if the served store comes from a different channel, absent if the server has no label).
 
-Le canal étant dans l'artefact signé, un store substitué ou mal répliqué est détecté (mauvais canal) et rejeté (`requireSignature`). Canal vide partout = fonctionnalité inactive.
+Since the channel is in the signed artifact, a substituted or mis-replicated store is detected (wrong channel) and rejected (`requireSignature`). Empty channel everywhere = feature inactive.
 
-## Diriger les postes vers le serveur
+## Directing machines to the server
 
-L'opérateur ne pose jamais de GPO. Créez-la via une `SambaGroupPolicy` (ruche `registry`) liée à l'OU cible.
+The operator never sets a GPO. Create it via a `SambaGroupPolicy` (`registry` hive) linked to the target OU.
 
-**1. Pointer le poste** (`Software\Policies\Microsoft\Windows\WindowsUpdate`) :
+**1. Point the machine** (`Software\Policies\Microsoft\Windows\WindowsUpdate`):
 
-- `WUServer` = `WUStatusServer` = `status.endpoint` de l'`UpdateServer` (verbatim, ex. `http://192.168.0.217:8530`)
-- `DoNotConnectToWindowsUpdateInternetLocations` = 1 (DWORD) ; sous `…\AU` : `UseWUServer` = 1 (DWORD)
+- `WUServer` = `WUStatusServer` = the `UpdateServer`'s `status.endpoint` (verbatim, e.g. `http://192.168.0.217:8530`)
+- `DoNotConnectToWindowsUpdateInternetLocations` = 1 (DWORD); under `…\AU`: `UseWUServer` = 1 (DWORD)
 
-**2. Assigner le groupe** (client-side targeting, pour les anneaux), par OU :
+**2. Assign the group** (client-side targeting, for the rings), per OU:
 
-- `…\WindowsUpdate` : `TargetGroupEnabled` = 1 (DWORD), `TargetGroup` = `"Pilote"` (le nom de groupe des `UpdateApproval`)
+- `…\WindowsUpdate`: `TargetGroupEnabled` = 1 (DWORD), `TargetGroup` = `"Pilote"` (the group name of the `UpdateApproval`)
 
-C'est du HTTP sur le port 8530 (MS-WUSP sur LAN de confiance). Une GPO fraîche peut demander plusieurs `gpupdate /force`.
+This is HTTP over port 8530 (MS-WUSP over a trusted LAN). A fresh GPO may require several `gpupdate /force`.
 
-:::note[Repointer un poste qui a déjà scanné un autre serveur → vider son datastore WUA]
-Un poste **neuf** pointé d'emblée sur cet `UpdateServer` (GPO posée avant son premier scan) fonctionne immédiatement. Mais un poste qui s'est **déjà synchronisé ailleurs** (Windows Update sur Internet, ou un autre WSUS) garde dans son datastore local `C:\Windows\SoftwareDistribution\DataStore\DataStore.edb` les cookies et l'identité du serveur précédent ; après repointage il peut évaluer l'applicabilité de travers et n'offrir **aucune** mise à jour (voire `0x80248013 WU_E_DS_ROWEXISTS`). Forcez un datastore propre une fois :
+:::note[Repointing a machine that already scanned another server → clear its WUA datastore]
+A **new** machine pointed at this `UpdateServer` from the start (GPO applied before its first scan) works immediately. But a machine that has **already synchronized elsewhere** (Windows Update on the internet, or another WSUS) keeps, in its local datastore `C:\Windows\SoftwareDistribution\DataStore\DataStore.edb`, the cookies and identity of the previous server; after repointing it may evaluate applicability wrong and offer **no** updates (or `0x80248013 WU_E_DS_ROWEXISTS`). Force a clean datastore once:
 
 ```powershell
 Stop-Service wuauserv,bits -Force
 Rename-Item C:\Windows\SoftwareDistribution SoftwareDistribution.old
-Start-Service bits,wuauserv            # la WUA reconstruit depuis le nouveau serveur
+Start-Service bits,wuauserv            # the WUA rebuilds from the new server
 ```
 
-Ce n'est pas nécessaire pour un parc pointé sur le WSUS dès le départ par GPO.
+Not needed for a fleet pointed at the WSUS by GPO from the start.
 :::
 
-La [console web](/console-web/) propose un pont assisté : sur la fiche d'un `UpdateServer`, « Diriger les postes vers ce serveur… » ouvre un formulaire de `SambaGroupPolicy` pré-rempli (`WUServer`/`WUStatusServer` = `status.endpoint`, `UseWUServer`, `DoNotConnectToWindowsUpdateInternetLocations`, et en option `TargetGroupEnabled`/`TargetGroup`). Rien n'est posé sans validation. La GPO créée porte l'annotation `cnds.dev/bridge-of: UpdateServer/<nom>` ; la fiche du serveur liste alors les postes dirigés et signale une GPO pointant encore une ancienne adresse.
+The [web console](/console-web/) offers an assisted bridge: on an `UpdateServer`'s card, "Direct machines to this server…" opens a pre-filled `SambaGroupPolicy` form (`WUServer`/`WUStatusServer` = `status.endpoint`, `UseWUServer`, `DoNotConnectToWindowsUpdateInternetLocations`, and optionally `TargetGroupEnabled`/`TargetGroup`). Nothing is set without validation. The created GPO carries the annotation `cnds.dev/bridge-of: UpdateServer/<name>`; the server's card then lists the directed machines and flags a GPO that still points to an old address.
 
-![Fiche d'un serveur de mises à jour](/assets/ui/maj-serveur.png)
+![Card of an update server](/assets/ui/maj-serveur.png)
 
-![Pont : GPO Windows Update pré-remplie](/assets/ui/pont-gpo-mises-a-jour.png)
+![Bridge: pre-filled Windows Update GPO](/assets/ui/pont-gpo-mises-a-jour.png)
 
-## Vérifier
+## Verify
 
-L'`UpdateServer` vérifie la signature cosign du catalogue au démarrage (`serve.verifyKeyRef`, voir [Signature](/reference/updates-storage/#signature-cosign-referrer-oci-11)) ; le résultat est exposé en statut :
+The `UpdateServer` verifies the catalog's cosign signature at startup (`serve.verifyKeyRef`, see [Signing](/reference/updates-storage/)); the result is exposed in status:
 
 ```bash
-kubectl -n <ns> get updateserver <nom> \
+kubectl -n <ns> get updateserver <name> \
   -o jsonpath='{.status.conditions[?(@.type=="SignatureVerified")].status}'
-# True (reason Verified) — le serveur a validé la signature avant de servir
+# True (reason Verified) — the server validated the signature before serving
 ```
 
-Un poste dirigé (GPO `WUServer` = `status.endpoint`) scanne, se voit offrir les mises à jour approuvées applicables, les télécharge en Range depuis le store, puis les installe.
+A pointed client (GPO `WUServer` = `status.endpoint`) scans, is offered the approved applicable updates, downloads them in Range from the store, then installs them.

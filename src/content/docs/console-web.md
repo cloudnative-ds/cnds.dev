@@ -1,178 +1,177 @@
 ---
-title: "Console web (plugin Headlamp)"
+title: "Web console (Headlamp plugin)"
 ---
 
-CNDS s'administre aussi depuis une **console web** : un plugin pour [Headlamp](https://headlamp.dev), l'interface
-web de Kubernetes. Elle reprend les usages des consoles d'administration d'annuaire (arborescence à gauche, liste
-au centre, propriétés en dialogue, clic droit) au-dessus des ressources CNDS.
+CNDS can also be administered from a **web console**: a plugin for [Headlamp](https://headlamp.dev), the Kubernetes
+web interface. It brings the usage patterns of directory administration consoles (tree on the left, list
+in the center, properties in a dialog, right-click) on top of CNDS resources.
 
-La console est un **client** : elle lit et écrit les mêmes ressources (`cnds.dev/v1alpha1` et leurs ConfigMaps)
-qu'un `kubectl apply` ou un dépôt GitOps. Tout ce qu'elle produit s'exprime en manifestes, et tout ce qu'on
-déclare en YAML s'y affiche.
+The console is a **client**: it reads and writes the same resources (`cnds.dev/v1alpha1` and their ConfigMaps)
+as a `kubectl apply` or a GitOps repository. Everything it produces is expressed as manifests, and everything
+declared in YAML shows up in it.
 
-![Les domaines du cluster](/assets/ui/domaines.png)
+![The cluster's domains](/assets/ui/domaines.png)
 
 ## Installation
 
-Le plugin s'installe comme tout plugin Headlamp : déposez son dossier `cnds` (`main.js` + `package.json`)
-dans le répertoire des plugins (Headlamp de bureau), ou dans le volume de plugins du déploiement Headlamp du
-cluster. L'entrée **CNDS** apparaît dans la barre latérale.
+The plugin installs like any Headlamp plugin: drop its `cnds` folder (`main.js` + `package.json`)
+into the plugins directory (desktop Headlamp), or into the plugins volume of the cluster's Headlamp
+deployment. The **CNDS** entry appears in the sidebar.
 
-L'interface existe en **anglais** (par défaut) et en **français** : elle suit le sélecteur de langue de Headlamp
-(Paramètres › Langue).
+The interface is available in **English** (default) and **French**: it follows Headlamp's language selector
+(Settings › Language).
 
-Aucun droit propre : la console agit **avec les droits Kubernetes de l'utilisateur connecté**. Elle les teste
-(`SelfSubjectAccessReview`) et grise ce qui n'est pas permis, avec un bandeau qui dit quel droit manque. Une
-équipe en lecture seule voit tout sans rien pouvoir modifier.
+No rights of its own: the console acts **with the Kubernetes rights of the logged-in user**. It tests them
+(`SelfSubjectAccessReview`) and greys out what is not permitted, with a banner stating which right is missing. A
+read-only team sees everything without being able to change anything.
 
-## Principe : rien n'est écrit sans validation
+## Principle: nothing is written without validation
 
-Chaque création, modification ou suppression est d'abord **mise en attente** (dans l'onglet du navigateur : la file
-survit à un rechargement de la page, mais les mots de passe ne sont jamais stockés). Le lien « modification(s) en
-attente — vérifier et appliquer » ouvre le panneau **Modifications en attente** : liste des actions, YAML complet et,
-pour une modification, les différences avec l'existant. On peut alors :
+Each creation, modification, or deletion is first **queued** (in the browser tab: the queue survives a page reload,
+but passwords are never stored). The "pending change(s) — review and apply" link opens the **Pending changes**
+panel: list of actions, full YAML, and the differences with what exists for a modification. You can then:
 
-- **Appliquer au cluster** (dans un ordre sûr : ConfigMaps et Secrets créés en premier et supprimés en dernier, OU
-  parentes avant leurs enfants) ;
-- **Exporter YAML (GitOps)** pour un dépôt GitOps, ou le **Copier**, sans rien écrire dans le cluster ;
-- annuler une action, ou **Tout annuler**.
+- **Apply to cluster** (in a safe order: ConfigMaps and Secrets created first and deleted last, parent OUs before
+  their children);
+- **Export YAML (GitOps)** for a GitOps repository, or **Copy** it, without writing anything to the cluster;
+- undo one action, or **Cancel all**.
 
-Chaque dialogue a un interrupteur **Manifeste** qui montre la ressource exacte qui sera produite.
+Each dialog has a **Manifest** toggle that shows the exact resource that will be produced.
 
-![Panneau des modifications en attente](/assets/ui/modifications-en-attente.png)
+![Pending changes panel](/assets/ui/modifications-en-attente.png)
 
-## Les consoles
+## The consoles
 
-| Console | Ressources | Ce qu'on y fait |
+| Console | Resources | What you do there |
 |---|---|---|
-| **Domaines** | `SambaDomain`, pods DC | santé (et historique si Prometheus collecte CNDS), contrôleurs, conditions, configuration, événements |
-| **Utilisateurs et ordinateurs** | `SambaUser`, `SambaGroup`, `SambaOrganizationalUnit` | arborescence de l'annuaire, création et propriétés des comptes, appartenance aux groupes |
-| **Stratégies de groupe** | `SambaGroupPolicy` + ConfigMap `policy.json` | liens, héritage, modélisation, adoption des GPO créées hors CNDS, rapport |
-| **Éditeur de stratégie** | ConfigMap `policy.json` | modèles d'administration (ADMX), recherche, options de sécurité typées |
-| **Stratégies de comptes** | `SambaDomain.spec.passwordPolicy`, `SambaPasswordPolicy` | mot de passe, verrouillage, stratégies affinées |
-| **Services de fichiers** | `SambaFileServer` | partages, droits, accès effectif d'un utilisateur |
-| **Autorité de certification** | `SambaCertEnrollment`, `SambaCertRevocation`, `SambaTrustedCA` | services d'inscription, modèles, révocation, AC publiées |
-| **Comptes de service** | `SambaGMSA`, `SambaServiceAccount`, `SambaFederation` | gMSA, comptes de fédération, adaptateur IdP |
-| **Serveur RADIUS** | `SambaRadius` | clients, méthodes d'authentification, secrets partagés |
-| **Sites et services** | `SambaDomainRO` | contrôleurs en lecture seule (RODC) |
-| **Mises à jour** | `UpdateMirror`, `UpdateServer`, `UpdateApproval` | miroirs, serveurs, approbations par anneau, signature et fraîcheur du catalogue |
-| **Sauvegarde et récupération** | `SambaDomainBackup`, `SambaDomainRestore` | sauvegardes, restauration, reprise après sinistre |
-| **DNS** | `SambaDNSRecord` | enregistrements du domaine |
+| **Domains** | `SambaDomain`, DC pods | health (and history if Prometheus collects CNDS), controllers, conditions, configuration, events |
+| **Users and Computers** | `SambaUser`, `SambaGroup`, `SambaOrganizationalUnit` | directory tree, account creation and properties, group membership |
+| **Group Policy** | `SambaGroupPolicy` + ConfigMap `policy.json` | links, inheritance, modeling, adoption of GPOs created outside CNDS, report |
+| **Policy Editor** | ConfigMap `policy.json` | administrative templates (ADMX), search, typed security options |
+| **Account Policies** | `SambaDomain.spec.passwordPolicy`, `SambaPasswordPolicy` | password, lockout, fine-grained policies |
+| **File Services** | `SambaFileServer` | shares, permissions, a user's effective access |
+| **Certification Authority** | `SambaCertEnrollment`, `SambaCertRevocation`, `SambaTrustedCA` | enrollment services, templates, revocation, published CAs |
+| **Service Accounts** | `SambaGMSA`, `SambaServiceAccount`, `SambaFederation` | gMSA, federation accounts, IdP adapter |
+| **RADIUS Server** | `SambaRadius` | clients, authentication methods, shared secrets |
+| **Sites and Services** | `SambaDomainRO` | read-only controllers (RODC) |
+| **Updates** | `UpdateMirror`, `UpdateServer`, `UpdateApproval` | mirrors, servers, ring-based approvals, catalog signature and freshness |
+| **Backup and Recovery** | `SambaDomainBackup`, `SambaDomainRestore` | backups, restore, disaster recovery |
+| **DNS** | `SambaDNSRecord` | domain records |
 
-### Domaines
+### Domains
 
-La page d'un domaine regroupe sa santé, ses contrôleurs (état des pods, redémarrages et leur cause, ressources),
-toutes ses conditions, sa configuration et ses événements.
+A domain's page gathers its health, its controllers (pod state, restarts and their cause, resources),
+all its conditions, its configuration, and its events.
 
-![Vue d'ensemble d'un domaine](/assets/ui/domaine-vue-ensemble.png)
+![Overview of a domain](/assets/ui/domaine-vue-ensemble.png)
 
-![Contrôleurs de domaine et leurs pods](/assets/ui/domaine-controleurs.png)
+![Domain controllers and their pods](/assets/ui/domaine-controleurs.png)
 
-### Utilisateurs et ordinateurs
+### Users and Computers
 
-Seuls les objets sous l'OU racine gérée (`spec.directory.rootOU`, `cnds` par défaut) sont modifiables ; les
-conteneurs intégrés s'affichent, grisés.
+Only objects under the managed root OU (`spec.directory.rootOU`, `cnds` by default) are editable; the
+built-in containers are shown, greyed out.
 
-![Annuaire](/assets/ui/annuaire.png)
+![Directory](/assets/ui/annuaire.png)
 
-![Création d'un utilisateur](/assets/ui/annuaire-nouvel-utilisateur.png)
+![Creating a user](/assets/ui/annuaire-nouvel-utilisateur.png)
 
-### Stratégies de groupe
+### Group Policy
 
-![Héritage des stratégies sur une OU](/assets/ui/gpo-heritage.png)
+![Policy inheritance on an OU](/assets/ui/gpo-heritage.png)
 
-![Nouvelle GPO liée à une OU](/assets/ui/gpo-nouvelle.png)
+![New GPO linked to an OU](/assets/ui/gpo-nouvelle.png)
 
-![Modélisation : stratégie résultante d'un conteneur](/assets/ui/gpo-modelisation.png)
+![Modeling: resultant policy for a container](/assets/ui/gpo-modelisation.png)
 
-L'éditeur de stratégie lit les modèles d'administration du **magasin central** : des ConfigMaps étiquetées
-`cnds.dev/policy-definitions=true` dans le namespace du domaine (ajouter des modèles, c'est ajouter une
-ConfigMap), plus un jeu de modèles intégré au plugin. Voir [SambaGroupPolicy](/reference/grouppolicy/).
+The policy editor reads the administrative templates from the **central store**: ConfigMaps labeled
+`cnds.dev/policy-definitions=true` in the domain's namespace (adding templates means adding a
+ConfigMap), plus a set of templates built into the plugin. See [SambaGroupPolicy](/reference/grouppolicy/).
 
-#### Charger les modèles d'administration (magasin central)
+#### Loading administrative templates (central store)
 
-Sans magasin central, l'éditeur ne propose que les modèles intégrés au plugin (Windows Update, durcissement
-CNDS, quelques réglages système). Pour disposer de tous les réglages Windows, ou de ceux d'un éditeur
-(navigateurs…), chargez leurs fichiers `.admx` / `.adml` dans le namespace du domaine.
+Without a central store, the editor only offers the templates built into the plugin (Windows Update, CNDS
+hardening, a few system settings). To have every Windows setting, or those of a vendor (browsers…), load their
+`.admx` / `.adml` files into the domain's namespace.
 
-Le script `hack/admx-to-configmaps.sh` du dépôt du plugin convertit un dossier de modèles en ConfigMaps : fichiers
-convertis en UTF-8 (Microsoft en livre en UTF-16), compressés, répartis en ConfigMaps d'au plus ~700 Kio et
-étiquetées `cnds.dev/policy-definitions=true`. Il écrit le YAML sur la sortie standard : appliquez-le, ou
-commitez-le dans votre dépôt GitOps.
+The `hack/admx-to-configmaps.sh` script from the plugin's repository converts a folder of templates into ConfigMaps:
+files converted to UTF-8 (Microsoft ships them as UTF-16), compressed, split into ConfigMaps of at most ~700 KiB and
+labeled `cnds.dev/policy-definitions=true`. It writes the YAML to standard output: apply it, or commit it to your
+GitOps repository.
 
 ```sh
-# Usage : hack/admx-to-configmaps.sh <dossier> <namespace> [langues=fr-FR,en-US] [préfixe=admx]
+# Usage: hack/admx-to-configmaps.sh <folder> <namespace> [languages=fr-FR,en-US] [prefix=admx]
 
-# Modèles Windows : extraire le paquet « Administrative Templates (.admx) » de Microsoft (.msi)
+# Windows templates: extract Microsoft's "Administrative Templates (.admx)" package (.msi)
 7z x -oextracted "Administrative Templates (.admx) for Windows 11 ….msi"
-hack/admx-to-configmaps.sh extracted cnds-corp fr-FR,en-US | kubectl apply --server-side -f -
+hack/admx-to-configmaps.sh extracted cnds-corp en-US,fr-FR | kubectl apply --server-side -f -
 
-# Modèles d'un éditeur (ici Firefox), avec un préfixe distinct pour ne pas écraser les précédents
-hack/admx-to-configmaps.sh ./firefox/windows cnds-corp fr-FR,en-US firefox | kubectl apply --server-side -f -
+# A vendor's templates (here Firefox), with a distinct prefix to not overwrite the previous ones
+hack/admx-to-configmaps.sh ./firefox/windows cnds-corp en-US,fr-FR firefox | kubectl apply --server-side -f -
 ```
 
-Ajoutez `--server-side` : les ConfigMaps dépassent la taille de l'annotation qu'écrit un `kubectl apply` classique.
-Les modèles chargés remplacent les modèles intégrés équivalents (catégories fusionnées, doublons masqués) ; seul
-le dossier « Durcissement CNDS » reste.
+Add `--server-side`: the ConfigMaps exceed the size of the annotation that a classic `kubectl apply` writes.
+The loaded templates replace the equivalent built-in templates (categories merged, duplicates hidden); only
+the "CNDS hardening" folder remains.
 
-Le dialogue **Magasin central (définitions ADMX)** de l'éditeur de stratégie montre chaque source (fichiers, nombre de stratégies,
-erreurs d'analyse). Il permet aussi d'importer des fichiers depuis le poste ou de retirer une source, en passant
-par les modifications en attente. Le jeu Windows 11 complet compte environ 3 600 stratégies.
+The Policy Editor's **Central Store (ADMX definitions)** dialog shows each source (files, number of policies, parsing errors). It also
+lets you import files from the workstation or remove a source, going through the pending changes. The full Windows 11
+set contains about 3,600 policies.
 
-### Stratégies de comptes, fichiers, PKI, RADIUS
+### Account policies, files, PKI, RADIUS
 
-![Stratégies de comptes](/assets/ui/strategies-de-comptes.png)
+![Account policies](/assets/ui/strategies-de-comptes.png)
 
-![Accès effectif d'un utilisateur à un partage](/assets/ui/fichiers-acces-effectif.png)
+![A user's effective access to a share](/assets/ui/fichiers-acces-effectif.png)
 
-![Autorité de certification](/assets/ui/pki.png)
+![Certificate authority](/assets/ui/pki.png)
 
-![Méthodes d'authentification d'un serveur RADIUS](/assets/ui/radius.png)
+![Authentication methods of a RADIUS server](/assets/ui/radius.png)
 
-### Mises à jour Windows
+### Windows updates
 
-Miroir (zone Internet) et serveur (zone isolée) sont reliés à l'écran par leur canal ou leur destination ; la
-fiche d'un serveur montre la signature du catalogue, sa fraîcheur par rapport au miroir et les postes qui y
-sont dirigés. Voir [Mises à jour Windows](/reference/updateserver/).
+Mirror (Internet zone) and server (isolated zone) are linked on screen by their channel or their destination; a
+server's page shows the catalog signature, its freshness relative to the mirror, and the machines
+directed to it. See [Windows updates](/reference/updateserver/).
 
-![Miroir de mises à jour](/assets/ui/maj-miroir.png)
+![Update mirror](/assets/ui/maj-miroir.png)
 
-![Serveur de mises à jour](/assets/ui/maj-serveur.png)
+![Update server](/assets/ui/maj-serveur.png)
 
-### Sauvegarde, DNS
+### Backup, DNS
 
-![Sauvegarde et récupération](/assets/ui/sauvegarde.png)
+![Backup and recovery](/assets/ui/sauvegarde.png)
 
-![Enregistrements DNS](/assets/ui/dns.png)
+![DNS records](/assets/ui/dns.png)
 
-## Ponts : la console propose, l'humain valide
+## Bridges: the console proposes, the human validates
 
-L'opérateur ne pose jamais de GPO de lui-même. La console, elle, **propose** les gestes courants qui en
-demandent une : un bouton ouvre un **formulaire de GPO pré-rempli**, rien n'est créé avant validation, et le
-résultat est une `SambaGroupPolicy` ordinaire (éditable, versionnable), toutes valeurs sous une ruche `Policies`
-— supprimer la GPO les retire des postes, sans tatouage.
+The operator never applies a GPO of its own accord. The console, however, **proposes** the common actions that
+require one: a button opens a **pre-filled GPO form**, nothing is created before validation, and the
+result is an ordinary `SambaGroupPolicy` (editable, versionable), all values under a `Policies` hive
+— deleting the GPO removes them from the machines, with no tattooing.
 
-| Où | Bouton | GPO pré-remplie |
+| Where | Button | Pre-filled GPO |
 |---|---|---|
-| Fiche d'un `UpdateServer` | Diriger les postes vers ce serveur | `WUServer`/`WUStatusServer` = `status.endpoint`, `UseWUServer`, anneau (`TargetGroup`) optionnel |
-| Approbation ciblant un anneau | Diriger les postes de l'anneau « X » | la même, avec l'anneau |
-| Page d'un domaine | Synchroniser l'heure des postes sur les DC | client NTP Windows vers les adresses des DC |
-| Page d'un domaine | Diriger le DNS des postes vers les DC | serveurs DNS du domaine, suffixe = royaume (prime sur le DNS DHCP) |
-| `SambaCertEnrollment` avec `autoenroll: false` | Activer l'inscription automatique pour un conteneur | mêmes valeurs que la GPO gérée, liée à une OU choisie |
+| An `UpdateServer`'s page | Direct workstations to this server | `WUServer`/`WUStatusServer` = `status.endpoint`, `UseWUServer`, optional ring (`TargetGroup`) |
+| Approval targeting a ring | Direct the workstations of ring "X" | the same, with the ring |
+| A domain's page | Synchronize machine time with the DCs | Windows NTP client to the DC addresses |
+| A domain's page | Point machine DNS to the DCs | domain DNS servers, suffix = realm (overrides DHCP DNS) |
+| `SambaCertEnrollment` with `autoenroll: false` | Enable autoenrollment for a container | same values as the managed GPO, linked to a chosen OU |
 
-![Pont : GPO Windows Update pré-remplie](/assets/ui/pont-gpo-mises-a-jour.png)
+![Bridge: pre-filled Windows Update GPO](/assets/ui/pont-gpo-mises-a-jour.png)
 
-![Pont : heure des postes sur les DC](/assets/ui/pont-gpo-heure.png)
+![Bridge: machine time on the DCs](/assets/ui/pont-gpo-heure.png)
 
-Chaque GPO créée ainsi porte l'annotation `cnds.dev/bridge-of: <Kind>/<nom>` (et `cnds.dev/bridge-role` quand
-une ressource a plusieurs ponts, p.ex. `time` / `dns` pour un domaine). La console s'en sert pour lister les
-ponts existants (« déjà créé »), et pour **signaler** sans la corriger une GPO qui ne correspond plus (adresse
-du serveur ou des DC changée).
+Each GPO created this way carries the annotation `cnds.dev/bridge-of: <Kind>/<name>` (and `cnds.dev/bridge-role` when
+a resource has several bridges, e.g. `time` / `dns` for a domain). The console uses it to list the
+existing bridges ("already created"), and to **flag** without correcting a GPO that no longer matches (server
+address or DC addresses changed).
 
-## Limites
+## Limits
 
-- La console ne lit que les ressources Kubernetes : les objets créés directement dans l'annuaire (postes
-  joints, comptes faits à la main) n'y apparaissent pas, hors GPO (listées via le statut du domaine).
-- L'historique de santé et les métriques demandent que Prometheus collecte CNDS (chart : `metrics.enabled` et
+- The console only reads Kubernetes resources: objects created directly in the directory (joined
+  machines, accounts made by hand) do not appear in it, except GPOs (listed via the domain status).
+- Health history and metrics require Prometheus to collect CNDS (chart: `metrics.enabled` and
   `metrics.serviceMonitor.enabled`).
-- La vérification de l'application des GPO reste à faire sur un poste (`gpupdate /force`, `gpresult /r`).
+- Verifying that GPOs are applied still has to be done on a machine (`gpupdate /force`, `gpresult /r`).

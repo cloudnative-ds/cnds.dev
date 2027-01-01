@@ -2,14 +2,14 @@
 title: "SambaTrustedCA"
 ---
 
-`SambaTrustedCA` (nom court `stca`) publie le certificat d'une **CA externe** dans les magasins de confiance PKI du domaine, pour que les certificats émis par cette CA soient reconnus — ouverture de session par certificat (PKINIT), EAP-TLS. Domaine **Managed** seulement.
+`SambaTrustedCA` (short name `stca`) publishes an **external CA**'s certificate into the domain's PKI trust stores, so that certificates issued by that CA are recognized — certificate logon (PKINIT), EAP-TLS. **Managed** domain only.
 
-La CA reste externe (OpenBao/Vault, ou toute CA pilotée par cert-manager). CNDS publie seulement son certificat : il n'émet rien et ne détient pas la clé de la CA.
+The CA stays external (OpenBao/Vault, or any CA driven by cert-manager). CNDS only publishes its certificate: it issues nothing and holds no CA key.
 
-## Exemple
+## Example
 
 ```yaml
-# Secret portant le certificat de la CA (ici produit par cert-manager : clé ca.crt).
+# Secret holding the CA certificate (here produced by cert-manager: ca.crt key).
 apiVersion: cnds.dev/v1alpha1
 kind: SambaTrustedCA
 metadata:
@@ -18,34 +18,34 @@ metadata:
 spec:
   domainRef:
     name: corp
-  caSecretRef:  # Secret avec une clé ca.crt (PEM)
+  caSecretRef:  # Secret with a ca.crt key (PEM)
     name: ca-entreprise
-  # ntAuth: true        # publie dans NTAuthCertificates (confiance pour le logon par cert)
-  # rootStore: true     # publie dans « Certification Authorities » (racines de confiance)
+  # ntAuth: true        # publishes into NTAuthCertificates (trust for certificate logon)
+  # rootStore: true     # publishes into "Certification Authorities" (trusted roots)
 ```
 
-## Champs
+## Fields
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `domainRef` | Le `SambaDomain` (Managed) cible. |
-| `caSecretRef` | Secret portant le ou les certificats de la CA en PEM. Un Secret CA de cert-manager convient (clé `ca.crt`). Chaque bloc `CERTIFICATE` est publié. |
-| `key` | Clé du Secret (défaut `ca.crt`). |
-| `ntAuth` | Publier dans `CN=NTAuthCertificates` (défaut vrai) : autorise les certificats de cette CA pour l'ouverture de session par certificat. |
-| `rootStore` | Publier dans `CN=Certification Authorities` (défaut vrai) : point de distribution des racines de confiance du domaine. |
-| `deletionPolicy` | `Delete` (défaut) retire les objets publiés ; `Orphan` les laisse. |
+| `domainRef` | The target `SambaDomain` (Managed). |
+| `caSecretRef` | Secret holding the CA's certificate(s) in PEM. A cert-manager CA Secret works (`ca.crt` key). Each `CERTIFICATE` block is published. |
+| `key` | Key of the Secret (defaults to `ca.crt`). |
+| `ntAuth` | Publish into `CN=NTAuthCertificates` (defaults to true): authorizes this CA's certificates for certificate logon. |
+| `rootStore` | Publish into `CN=Certification Authorities` (defaults to true): the domain's trusted-roots distribution point. |
+| `deletionPolicy` | `Delete` (default) removes the published objects; `Orphan` leaves them. |
 
-## Statut
+## Status
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `publishedSerials` | Numéros de série (hex) des certificats publiés. |
-| `ntAuthDN` | Objet NTAuthCertificates quand `ntAuth` est actif. |
-| `rootStoreDNs` | Objets créés sous « Certification Authorities ». |
+| `publishedSerials` | Serial numbers (hex) of the published certificates. |
+| `ntAuthDN` | NTAuthCertificates object when `ntAuth` is active. |
+| `rootStoreDNs` | Objects created under "Certification Authorities". |
 | `conditions` | `Ready`. |
 
-:::caution[Prise en compte : redémarrez le pod du DC]
-Les ancres de confiance du KDC sont construites au démarrage du DC. Après avoir publié une nouvelle `SambaTrustedCA` ou retiré une existante, le KDC ne la prend en compte qu'après un redémarrage du pod du DC (un à la fois). Sinon, le KDC « ne voit pas » la nouvelle CA alors que la `SambaTrustedCA` est `Ready` et que `publishedSerials` est renseigné ; l'opérateur signale l'écart via la condition `PKIAnchorsPending` sur le `SambaDomain`.
+:::caution[Taking effect: restart the DC pod]
+The KDC's trust anchors are built at DC startup. After publishing a new `SambaTrustedCA` or removing an existing one, the KDC only takes it into account after a restart of the DC pod (one at a time). Otherwise, the KDC "does not see" the new CA even though the `SambaTrustedCA` is `Ready` and `publishedSerials` is populated; the operator signals the discrepancy through the `PKIAnchorsPending` condition on the `SambaDomain`.
 :::
 
-Publier la CA rend le domaine confiant envers elle. L'ouverture de session par certificat se complète avec le certificat KDC et la configuration PKINIT, activés par [`SambaDomain.spec.pkinit`](/reference/pkinit/). L'enrôlement et l'autoenrollment des certificats clients sont fournis par [`SambaCertEnrollment`](/reference/cert-enrollment/), qui peut d'ailleurs publier sa CA via une `SambaTrustedCA` managée (`publishCA`).
+Publishing the CA makes the domain trust it. Certificate logon is completed with the KDC certificate and the PKINIT configuration, enabled by [`SambaDomain.spec.pkinit`](/reference/pkinit/). Enrollment and autoenrollment of client certificates are provided by [`SambaCertEnrollment`](/reference/cert-enrollment/), which can in fact publish its CA through a managed `SambaTrustedCA` (`publishCA`).

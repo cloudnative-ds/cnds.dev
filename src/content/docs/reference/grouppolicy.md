@@ -2,11 +2,11 @@
 title: "SambaGroupPolicy"
 ---
 
-`SambaGroupPolicy` (`cnds.dev/v1alpha1`, nom court `sgp`) déclare une stratégie de groupe (GPO) et ses liens. Elle est appliquée par l'agent du pod contrôleur, et n'est disponible que sur un domaine `Managed`.
+`SambaGroupPolicy` (`cnds.dev/v1alpha1`, short name `sgp`) declares a group policy (GPO) and its links. It is applied by the DC pod agent, and is only available on a `Managed` domain.
 
-## Exemple
+## Example
 
-Les réglages vivent dans un `ConfigMap` (format de `samba-tool gpo load`), pas dans la CR :
+The settings live in a `ConfigMap` (`samba-tool gpo load` format), not in the CR:
 
 ```yaml
 apiVersion: v1
@@ -31,50 +31,50 @@ spec:
     name: corp
   displayName: Baseline
   registry:
-    configMapRef:  # clé par défaut : policy.json
+    configMapRef:  # default key: policy.json
       name: baseline-pol
   links:
-    - ouRef:  # ou - domainRoot: true
+    - ouRef:  # or - domainRoot: true
         name: workstations
 ```
 
-## Champs
+## Fields
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `domainRef` | Le `SambaDomain` (Managed) cible. |
-| `displayName` | Nom affiché de la GPO (défaut : `metadata.name`). |
-| `registry.configMapRef` / `registry.key` | ConfigMap portant le JSON des entrées de registre (clé par défaut `policy.json`). Absent = GPO vide. |
-| `links[].ouRef` / `links[].domainRoot` / `links[].rootOU` | Conteneurs liés : une OU `SambaOrganizationalUnit` (`ouRef`), la racine du domaine (`domainRoot: true`), ou l'OU racine managée `OU=<spec.directory.rootOU>` (`rootOU: true`). L'ensemble déclaré est imposé. |
-| `deletionPolicy` | `Delete` (défaut) supprime la GPO et ses liens ; `Orphan` la laisse. |
+| `domainRef` | The target `SambaDomain` (Managed). |
+| `displayName` | Display name of the GPO (default: `metadata.name`). |
+| `registry.configMapRef` / `registry.key` | ConfigMap carrying the JSON of registry entries (default key `policy.json`). Absent = empty GPO. |
+| `links[].ouRef` / `links[].domainRoot` / `links[].rootOU` | Linked containers: a `SambaOrganizationalUnit` OU (`ouRef`), the domain root (`domainRoot: true`), or the managed root OU `OU=<spec.directory.rootOU>` (`rootOU: true`). The declared set is enforced. |
+| `deletionPolicy` | `Delete` (default) removes the GPO and its links; `Orphan` leaves it. |
 
-### Format d'une entrée de registre
+### Registry entry format
 
 ```json
 {"keyname":"Software\\Policies\\...","valuename":"X","class":"MACHINE|USER|BOTH","type":"REG_SZ","data":...}
 ```
 
-Types : `REG_SZ`, `REG_EXPAND_SZ`, `REG_DWORD`, `REG_QWORD`, `REG_BINARY` (liste d'octets), `REG_MULTI_SZ` (liste de chaînes). `class` répartit l'entrée entre `Machine/` et `User/` dans la GPO.
+Types: `REG_SZ`, `REG_EXPAND_SZ`, `REG_DWORD`, `REG_QWORD`, `REG_BINARY` (list of bytes), `REG_MULTI_SZ` (list of strings). `class` splits the entry between `Machine/` and `User/` in the GPO.
 
 
-## Préférences et gestion avancée
+## Preferences and advanced management
 
-Les Group Policy Preferences (GPP) et l'Item-Level Targeting (ILT) — 19 types de préférences — sont décrits sur une page dédiée : **[Préférences (GPP)](/reference/grouppolicy-preferences/)**.
+Group Policy Preferences (GPP) and Item-Level Targeting (ILT) — 19 preference types — are on a dedicated page: **[Preferences (GPP)](../grouppolicy-preferences/)**.
 
-La gestion des GPO créées hors de l'opérateur, leur adoption (`adoptGUID`), le tatouage du registre et les options de sécurité typées : **[GPO hors opérateur, adoption et durcissement](/reference/grouppolicy-adoption/)**.
-## Statut
+Managing GPOs created outside the operator, adopting them (`adoptGUID`), registry tattooing and typed security options: **[GPOs outside the operator, adoption and hardening](../grouppolicy-adoption/)**.
+## Status
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `guid` | GUID de la GPO (`{UPPER-HEX}`), fixé à la création. |
-| `dn` | DN du `groupPolicyContainer`. |
-| `version` | Version appliquée (`GPT.INI` / `versionNumber`). Les compteurs ordinateur et utilisateur sont incrémentés indépendamment : une modification ne touchant qu'une classe n'incrémente que son compteur. |
-| `machineContentHash` / `userContentHash` | Hash du `Registry.pol` rendu par classe. |
-| `contentHash` | Empreinte du `Registry.pol` rendu ; le contenu n'est réécrit — et `version` incrémentée — que lorsqu'il change. |
-| `links` | Conteneurs actuellement liés. |
+| `guid` | GUID of the GPO (`{UPPER-HEX}`), fixed at creation. |
+| `dn` | DN of the `groupPolicyContainer`. |
+| `version` | Applied version (`GPT.INI` / `versionNumber`). The computer and user counters are incremented independently: a change affecting only one class increments only its counter. |
+| `machineContentHash` / `userContentHash` | Hash of the rendered `Registry.pol` per class. |
+| `contentHash` | Fingerprint of the rendered `Registry.pol`; the content is only rewritten — and `version` incremented — when it changes. |
+| `links` | Containers currently linked. |
 | `conditions` | `Ready`. |
 
 
-## Vérifier l'application
+## Verifying application
 
-L'application effective se vérifie sur un poste Windows joint au domaine (`gpupdate /force`, `gpresult /r`) ; sur un membre Linux, `samba-gpupdate --rsop`.
+The effective application is verified on a Windows machine joined to the domain (`gpupdate /force`, `gpresult /r`); on a Linux member, `samba-gpupdate --rsop`.

@@ -15,7 +15,7 @@ export default defineConfig({
 			customCss: ['./src/styles/custom.css'],
 			title: 'CNDS',
 			description:
-				"CNDS — Cloud Native Directory Services : services d'annuaire d'entreprise sur Kubernetes (remplacement d'Active Directory)",
+				'CNDS — Cloud Native Directory Services: enterprise directory services on Kubernetes (an Active Directory replacement)',
 			logo: {
 					light: './src/assets/cnds-lockup-on-light.svg',
 					dark: './src/assets/cnds-lockup-on-dark.svg',
@@ -28,8 +28,8 @@ export default defineConfig({
 				],
 				defaultLocale: 'root',
 			locales: {
-				root: { label: 'Français', lang: 'fr' },
-				en: { label: 'English', lang: 'en' },
+				root: { label: 'English', lang: 'en' },
+				fr: { label: 'Français', lang: 'fr' },
 			},
 			plugins: [],
 			sidebar: [

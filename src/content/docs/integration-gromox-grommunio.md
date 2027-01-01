@@ -1,56 +1,56 @@
 ---
-title: "Groupware (Gromox / Grommunio) sur CNDS"
+title: "Groupware (Gromox / Grommunio) on CNDS"
 ---
 
-:::note[Composant tiers]
-Gromox et Grommunio sont des logiciels **tiers** (groupware de classe Exchange), non fournis ni maintenus par CNDS. Cette page décrit comment les **intégrer** à un domaine CNDS : authentification et annuaire via la [passerelle de fédération](/reference/federation/), et S/MIME via la [PKI CNDS](/reference/cert-enrollment/). `Microsoft`, `Exchange` et `Outlook` sont des marques de Microsoft ; voir la page [propriété intellectuelle et licences](/legal/).
+:::note[Third-party component]
+Gromox and Grommunio are **third-party** software (Exchange-class groupware), not shipped or maintained by CNDS. This page describes how to **integrate** them with a CNDS domain: authentication and directory through the [federation gateway](/reference/federation/), and S/MIME through the [CNDS PKI](/reference/cert-enrollment/). `Microsoft`, `Exchange` and `Outlook` are trademarks of Microsoft; see the [intellectual property and licenses](/legal/) page.
 :::
 
-Gromox est un moteur de messagerie/agenda compatible MAPI/HTTP, EWS, ActiveSync, IMAP/POP3 et CalDAV/CardDAV ; Grommunio ajoute la webmail et l'administration. Intégré à CNDS, il **authentifie ses utilisateurs et prend son annuaire dans Samba AD** — sans NTLM, sans credentials AD stockés dans le groupware — et peut émettre/consommer des certificats **S/MIME** issus de l'autoenrollment CNDS.
+Gromox is a mail/calendar engine speaking MAPI/HTTP, EWS, ActiveSync, IMAP/POP3 and CalDAV/CardDAV; Grommunio adds the webmail and administration. Integrated with CNDS, it **authenticates its users and takes its directory from Samba AD** — no NTLM, no AD credentials stored in the groupware — and can issue and consume **S/MIME** certificates from CNDS autoenrollment.
 
 ## Architecture
 
-Le domaine CNDS est durci (NTLM désactivé), donc un groupware ne peut pas se lier directement au DC en bind simple. L'intégration passe par la **passerelle de fédération** (`SambaFederation`), qui présente un endpoint LDAPS et traduit les binds utilisateur en **AS-REQ Kerberos** contre le DC :
+A CNDS domain is hardened (NTLM disabled), so a groupware cannot bind directly to the DC with a simple bind. Integration goes through the **federation gateway** (`SambaFederation`), which exposes an LDAPS endpoint and translates user binds into **Kerberos AS-REQ** against the DC:
 
-![Architecture : client → Gromox/Grommunio → passerelle de fédération (LDAP puis AS-REQ Kerberos) → Samba AD CNDS.](/assets/integration-gromox-grommunio.svg)
+![Architecture: client → Gromox/Grommunio → federation gateway (LDAP then Kerberos AS-REQ) → CNDS Samba AD.](/assets/integration-gromox-grommunio-en.svg)
 
-L'utilisateur se connecte avec son **mot de passe AD** ; le groupware ne détient aucun identifiant AD.
+Users sign in with their **AD password**; the groupware holds no AD credentials.
 
-## Authentification et annuaire
+## Authentication and directory
 
-Ce sont des **fichiers de configuration Gromox / Grommunio** : ils vivent du côté du groupware, **pas** dans le `values.yaml` de CNDS. CNDS ne fournit que le point d'entrée : l'endpoint LDAPS de la [passerelle de fédération](/reference/federation/) et un compte de *bind* à y renseigner.
+These are **Gromox / Grommunio configuration files**: they live on the groupware side, **not** in the CNDS `values.yaml`. CNDS only provides the entry point: the LDAPS endpoint of the [federation gateway](/reference/federation/) and a *bind* account to fill in.
 
-Les quatre valeurs à renseigner :
+The four values to fill in:
 
-| Valeur | Ce que c'est |
+| Value | What it is |
 |---|---|
-| `<passerelle>` | nom de Service de la passerelle `SambaFederation`, p. ex. `corp-fedgw.ad.svc.cluster.local`, port **3389** (LDAPS) |
-| `<bind-dn>` et `<bind-pass>` | compte de *bind* de la passerelle (propre à la passerelle, ce **n'est pas** un compte AD) |
-| `<base-utilisateurs>` | le DN où vivent **vos** utilisateurs — une OU ou un conteneur **sous** la racine du domaine, à votre choix (p. ex. `OU=Personnel,DC=exemple,DC=org` ou `CN=Users,DC=exemple,DC=org`). N'indiquez **pas** la racine nue du domaine (voir [Limitations](#limitations-connues)) |
-| `<ca-passerelle>` | la CA qui signe le certificat LDAPS de la passerelle, pour la confiance TLS |
+| `<gateway>` | Service name of the `SambaFederation` gateway, e.g. `corp-fedgw.ad.svc.cluster.local`, port **3389** (LDAPS) |
+| `<bind-dn>` and `<bind-pass>` | the gateway's *bind* account (specific to the gateway, it is **not** an AD account) |
+| `<users-base>` | the DN where **your** users live — an OU or a container **below** the domain root, your choice (e.g. `OU=Staff,DC=example,DC=org` or `CN=Users,DC=example,DC=org`). Do **not** point at the bare domain root (see [Known limitations](#known-limitations)) |
+| `<gateway-ca>` | the CA that signs the gateway's LDAPS certificate, for TLS trust |
 
-### Les fichiers
+### The files
 
-`ldap_adaptor.cfg` pointe l'authentification de Gromox (`authmgr` + `ldap_adaptor`) sur la passerelle, pas sur le DC :
+`ldap_adaptor.cfg` points Gromox authentication (`authmgr` + `ldap_adaptor`) at the gateway, not the DC:
 
 ```ini
-ldap_host=ldaps://<passerelle>:3389
+ldap_host=ldaps://<gateway>:3389
 ldap_start_tls=false
 ldap_bind_user=<bind-dn>
 ldap_bind_pass=<bind-pass>
-ldap_search_base=<base-utilisateurs>
+ldap_search_base=<users-base>
 ldap_mail_attr=mail
 ldap_object_id=objectGUID
 ```
 
-En complément : `auth_backend_selection=ldap` dans `gromox.cfg` (bascule l'auth sur LDAP) et la confiance TLS du certificat LDAPS de la passerelle (`TLS_CACERT <ca-passerelle>` dans `/etc/openldap/ldap.conf`, ou la CA dans le magasin système).
+In addition: `auth_backend_selection=ldap` in `gromox.cfg` (switches auth to LDAP), and TLS trust of the gateway's LDAPS certificate (`TLS_CACERT <gateway-ca>` in `/etc/openldap/ldap.conf`, or the CA in the system store).
 
-### Les appliquer via le chart grommunio
+### Apply them via the grommunio chart
 
-Le chart grommunio expose les hooks `core.extraVolumes` / `core.extraVolumeMounts` et `extraObjects`. Montez donc ces fichiers depuis une **ConfigMap**, dans le `values.yaml` du chart — déclaratif et reproductible, sans éditer le conteneur :
+The grommunio chart exposes the `core.extraVolumes` / `core.extraVolumeMounts` and `extraObjects` hooks. So mount these files from a **ConfigMap**, in the chart's `values.yaml` — declarative and reproducible, without editing the container:
 
 ```yaml
-# values.yaml du chart grommunio
+# grommunio chart values.yaml
 core:
   extraVolumes:
     - name: gromox-cnds
@@ -61,54 +61,54 @@ core:
       mountPath: /etc/gromox/ldap_adaptor.cfg
       subPath: ldap_adaptor.cfg
       readOnly: true
-    - name: gromox-cnds                                          # plugin S/MIME (voir section S/MIME)
+    - name: gromox-cnds                                          # S/MIME plugin (see S/MIME section)
       mountPath: /usr/share/grommunio-web/plugins/smime/config.php
       subPath: smime-config.php
       readOnly: true
 
-extraObjects:                        # la ConfigMap, créée dans la même release
+extraObjects:                        # the ConfigMap, created in the same release
   - apiVersion: v1
     kind: ConfigMap
     metadata:
       name: gromox-cnds-auth
     data:
       ldap_adaptor.cfg: |
-        ldap_host=ldaps://<passerelle>:3389
+        ldap_host=ldaps://<gateway>:3389
         ldap_start_tls=false
         ldap_bind_user=<bind-dn>
         ldap_bind_pass=<bind-pass>
-        ldap_search_base=<base-utilisateurs>
+        ldap_search_base=<users-base>
         ldap_mail_attr=mail
         ldap_object_id=objectGUID
       smime-config.php: |
         <?php
-        define('PLUGIN_SMIME_LDAP_URI', 'ldaps://<passerelle>:3389');
-        define('PLUGIN_SMIME_LDAP_BASE_DN', '<base-utilisateurs>');
+        define('PLUGIN_SMIME_LDAP_URI', 'ldaps://<gateway>:3389');
+        define('PLUGIN_SMIME_LDAP_BASE_DN', '<users-base>');
         define('PLUGIN_SMIME_LDAP_BIND_DN', '<bind-dn>');
         define('PLUGIN_SMIME_LDAP_BIND_PASSWORD', '<bind-pass>');
 ```
 
-:::note[À savoir sur ce montage]
-- Un montage `subPath` **ne se recharge pas à chaud** : redémarrez le pod `core` après un changement de ConfigMap.
-- `ldap_adaptor.cfg` et `config.php` vous appartiennent entièrement, d'où un overlay propre. `auth_backend_selection` vit en revanche dans `gromox.cfg`, un fichier que grommunio possède déjà : montez-en la version complète ou réglez-le une fois, car un overlay `subPath` **remplacerait** tout `gromox.cfg`.
-- `<bind-pass>` est un mot de passe : préférez un Secret (monté de la même façon) à une ConfigMap en clair pour la production.
+:::note[What to know about this mount]
+- A `subPath` mount **does not hot-reload**: restart the `core` pod after a ConfigMap change.
+- `ldap_adaptor.cfg` and `config.php` are fully yours, hence a clean overlay. `auth_backend_selection`, however, lives in `gromox.cfg`, a file grommunio already owns: mount the full file or set it once, because a `subPath` overlay would **replace** all of `gromox.cfg`.
+- `<bind-pass>` is a password: prefer a Secret (mounted the same way) over a plaintext ConfigMap in production.
 :::
 
-Enfin, chaque boîte aux lettres doit être **liée à son objet AD** par son `externid` (= `objectGUID` de l'utilisateur). Une boîte dont l'`externid` est vide s'authentifie en local (mot de passe Gromox) ; une boîte dont l'`externid` est posé s'authentifie en LDAP via la passerelle, donc avec le mot de passe AD. Normalement, c'est `grommunio-admin ldap downsync` qui crée la boîte **et** pose l'`externid` (voir [Limitations](#limitations-connues)).
+Finally, each mailbox must be **linked to its AD object** through its `externid` (= the user's `objectGUID`). A mailbox with an empty `externid` authenticates locally (Gromox password); a mailbox with `externid` set authenticates over LDAP through the gateway, hence with the AD password. Normally `grommunio-admin ldap downsync` creates the mailbox **and** sets `externid` (see [Known limitations](#known-limitations)).
 
 ## S/MIME
 
-Le S/MIME de bout en bout (signature et chiffrement) repose sur trois briques CNDS, plus la configuration du plugin S/MIME de Grommunio.
+End-to-end S/MIME (signing and encryption) rests on three CNDS building blocks, plus the Grommunio S/MIME plugin configuration.
 
-![Cycle de vie S/MIME : émission (CEP/CES) → publication du certificat public dans userCertificate → découverte via la passerelle et chiffrement.](/assets/smime-gromox-grommunio.svg)
+![S/MIME lifecycle: issuance (CEP/CES) → publication of the public certificate into userCertificate → discovery through the gateway and encryption.](/assets/smime-gromox-grommunio-en.svg)
 
-### 1. Émettre des certificats S/MIME (scope `smime`)
+### 1. Issue S/MIME certificates (scope `smime`)
 
-Ajoutez un template de **scope `smime`** à votre [`SambaCertEnrollment`](/reference/cert-enrollment/). Ce scope produit un certificat utilisateur adapté au courrier :
+Add a **`smime` scope** template to your [`SambaCertEnrollment`](/reference/cert-enrollment/). This scope produces a user certificate fit for email:
 
-- EKU **`emailProtection`** (Secure Email) — pour que les clients le traitent comme un certificat de messagerie ;
-- SAN **`rfc822Name`** (l'adresse e-mail) — pour que les clients le mappent à la boîte ;
-- `KeyUsage` **`digitalSignature` + `keyEncipherment`** — pour signer **et** déchiffrer.
+- **`emailProtection`** EKU (Secure Email) — so clients treat it as a mail certificate;
+- **`rfc822Name`** SAN (the email address) — so clients map it to the mailbox;
+- `KeyUsage` **`digitalSignature` + `keyEncipherment`** — to sign **and** decrypt.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -121,17 +121,17 @@ spec:
     name: corp
   auth: kerberos
   autoenroll: true
-  publishUserCertificate: true          # publie les certs S/MIME dans userCertificate (étape 2)
+  publishUserCertificate: true          # publishes S/MIME certs into userCertificate (step 2)
   openbao:
     address: http://openbao.openbao.svc:8200
     mount: pki
-    tokenSecretRef:                      # signature (cel/sign)
+    tokenSecretRef:                      # signing (cel/sign)
       name: ces-bao
       key: token
-    provisionTokenSecretRef:             # crée le rôle CEL
+    provisionTokenSecretRef:             # creates the CEL role
       name: ces-bao-prov
       key: token
-    publishTokenSecretRef:               # lecture seule (list certs) pour la publication
+    publishTokenSecretRef:               # read-only (list certs) for publication
       name: ces-bao-read
       key: token
   templates:
@@ -147,47 +147,47 @@ spec:
       kind: Issuer
 ```
 
-`scope: smime` est **opt-in** : le scope `user` nu n'émet qu'un certificat *Client Authentication*. L'autoenrollment **par utilisateur** nécessite une GPO de classe USER, que l'opérateur pose automatiquement quand un template user/smime est présent.
+`scope: smime` is **opt-in**: a bare `user` scope only issues a *Client Authentication* certificate. **Per-user** autoenrollment requires a USER-class GPO, which the operator lays down automatically when a user/smime template is present.
 
-### 2. Publier les certificats dans l'annuaire (`userCertificate`)
+### 2. Publish certificates to the directory (`userCertificate`)
 
-Pour chiffrer *vers* un destinataire, son client a besoin du certificat **public** de ce destinataire, publié dans son attribut AD `userCertificate` — exactement comme le flag « publier dans l'Active Directory » d'un template AD CS.
+To encrypt *to* a recipient, their client needs that recipient's **public** certificate, published in their AD `userCertificate` attribute — exactly like the "publish to Active Directory" flag of an AD CS template.
 
-`spec.publishUserCertificate: true` active ce comportement : l'agent in-DC lit les certificats émis dans la PKI OpenBao (lecture seule, via `publishTokenSecretRef`), filtre les certificats S/MIME, et écrit le `userCertificate` de chaque utilisateur par une opération locale sur l'annuaire. Aucun bind sortant, aucune écriture par le client.
+`spec.publishUserCertificate: true` enables this: the in-DC agent reads the certificates issued in the OpenBao PKI (read-only, via `publishTokenSecretRef`), filters the S/MIME certificates, and writes each user's `userCertificate` through a local directory operation. No outbound bind, no client-side write.
 
-:::note[Publier côté client ne fonctionne pas]
-Gromox n'implémente pas l'opération MAPI de publication de certificat dans la GAL : le bouton **« Publier vers la liste d'adresses globale »** d'Outlook échoue. C'est précisément pourquoi CNDS publie `userCertificate` **côté serveur** (agent). N'utilisez pas le bouton Outlook.
+:::note[Client-side publishing does not work]
+Gromox does not implement the MAPI operation to publish a certificate to the GAL: Outlook's **"Publish to Global Address List"** button fails. That is exactly why CNDS publishes `userCertificate` **server-side** (agent). Do not use the Outlook button.
 :::
 
-### 3. Configurer le plugin S/MIME de Grommunio
+### 3. Configure the Grommunio S/MIME plugin
 
-- **Confiance de la CA** : placez la CA racine CNDS dans le magasin que le plugin utilise pour valider les signatures (`/etc/ssl/certs`, via `update-ca-certificates`).
-- **Recherche des certificats destinataires (LDAP)** : le plugin interroge la passerelle via les `define('PLUGIN_SMIME_LDAP_*', …)` de son `config.php`. Ce fichier se monte avec le même mécanisme que l'authentification — la clé `smime-config.php` de la ConfigMap et le `extraVolumeMounts` vers `.../plugins/smime/config.php` sont déjà dans l'exemple de la section [Authentification](#les-appliquer-via-le-chart-grommunio). Il reprend les mêmes `<passerelle>` / `<base-utilisateurs>` / `<bind-dn>` / `<bind-pass>`.
-- **Algorithme de chiffrement** : pour l'interopérabilité avec **Outlook classic**, utilisez **AES-256-CBC** (voir [Limitations](#limitations-connues)). C'est réglable par utilisateur dans la webmail (*Settings → S/MIME → Default encryption algorithm → AES-256-CBC (Legacy)*) et comme défaut serveur (`PLUGIN_SMIME_CIPHER_NAME=aes-256-cbc`).
+- **CA trust**: place the CNDS root CA in the store the plugin uses to validate signatures (`/etc/ssl/certs`, via `update-ca-certificates`).
+- **Recipient certificate lookup (LDAP)**: the plugin queries the gateway through the `define('PLUGIN_SMIME_LDAP_*', …)` entries of its `config.php`. That file is mounted with the same mechanism as authentication — the ConfigMap's `smime-config.php` key and the `extraVolumeMounts` to `.../plugins/smime/config.php` are already in the example in the [Authentication](#apply-them-via-the-grommunio-chart) section. It reuses the same `<gateway>` / `<users-base>` / `<bind-dn>` / `<bind-pass>`.
+- **Encryption algorithm**: for interoperability with **Outlook classic**, use **AES-256-CBC** (see [Known limitations](#known-limitations)). It is set per user in the webmail (*Settings → S/MIME → Default encryption algorithm → AES-256-CBC (Legacy)*) and as the server default (`PLUGIN_SMIME_CIPHER_NAME=aes-256-cbc`).
 
-## Validé
+## Validated
 
-Sur un domaine CNDS (AWS, Windows 11 réel), ont été prouvés de bout en bout :
+On a CNDS domain (AWS, real Windows 11), the following were proven end to end:
 
-- **Authentification + annuaire** : Outlook classic (MAPI) et webmail Grommunio, deux utilisateurs AD, via la passerelle.
-- **Courrier interne** client-à-client (Outlook ↔ webmail).
-- **S/MIME signature** : mail signé validé dans Outlook **et** dans la webmail (chaîne jusqu'à la CA CNDS).
-- **S/MIME chiffrement** bidirectionnel : Outlook ↔ webmail, via le `userCertificate` auto-publié.
+- **Authentication + directory**: Outlook classic (MAPI) and Grommunio webmail, two AD users, through the gateway.
+- **Internal mail** client-to-client (Outlook ↔ webmail).
+- **S/MIME signing**: signed mail validated in Outlook **and** in the webmail (chain up to the CNDS CA).
+- **S/MIME encryption**, both ways: Outlook ↔ webmail, via the auto-published `userCertificate`.
 
-## Limitations connues
+## Known limitations
 
-| Symptôme | Cause | Mesure |
+| Symptom | Cause | Measure |
 |---|---|---|
-| `grommunio-admin ldap downsync` échoue (RecursionError / TypeError) | bug de l'image admin-api | créer la boîte à la main et poser `externid` directement ; corriger l'image en amont |
-| Recherche LDAP en erreur (`Operations error`) sur la racine du domaine | la passerelle (back-ldap) ne suit pas les référrals AD renvoyés sous la racine | scoper `ldap_search_base` sur l'OU ou le conteneur de vos utilisateurs, quel qu'il soit — jamais la racine nue du domaine |
-| Bouton Outlook « Publier vers la GAL » échoue | Gromox n'implémente pas le ROP MAPI de publication | laisser CNDS publier `userCertificate` côté agent (`publishUserCertificate`) |
-| Outlook classic ne déchiffre pas un mail chiffré | Grommunio a chiffré en **AES-GCM** (AuthEnvelopedData), qu'Outlook classic ne gère pas | passer en **AES-256-CBC** |
-| Le défaut serveur CBC semble ignoré | la webmail conserve un **défaut de chiffrement par utilisateur** (GCM « Recommended ») | régler « Default encryption algorithm = AES-256-CBC (Legacy) » par utilisateur |
-| Grommunio chiffre vers un ancien certificat | l'auto-chiffrement s'appuie sur les certificats **stockés** (reçus de mails signés), pas sur une recherche LDAP automatique | échanger un mail signé à jour, ou déclencher la recherche LDAP ; un seul certificat courant par utilisateur dans l'annuaire |
+| `grommunio-admin ldap downsync` fails (RecursionError / TypeError) | admin-api image bug | create the mailbox by hand and set `externid` directly; fix the image upstream |
+| LDAP search error (`Operations error`) at the domain root | the gateway (back-ldap) does not follow the AD referrals returned below the root | scope `ldap_search_base` to your users' OU or container, whatever it is — never the bare domain root |
+| Outlook "Publish to GAL" button fails | Gromox does not implement the publish MAPI ROP | let CNDS publish `userCertificate` agent-side (`publishUserCertificate`) |
+| Outlook classic cannot decrypt an encrypted mail | Grommunio encrypted with **AES-GCM** (AuthEnvelopedData), which Outlook classic does not support | switch to **AES-256-CBC** |
+| The server-side CBC default seems ignored | the webmail keeps a **per-user encryption default** (GCM "Recommended") | set "Default encryption algorithm = AES-256-CBC (Legacy)" per user |
+| Grommunio encrypts to an old certificate | auto-encryption relies on **stored** certificates (received from signed mail), not an automatic LDAP lookup | exchange an up-to-date signed mail, or trigger the LDAP lookup; keep a single current certificate per user in the directory |
 
-Le chiffrement S/MIME *entre clients webmail* n'est pas limité par la contrainte CBC (le web gère GCM) ; la contrainte vient d'Outlook classic.
+S/MIME encryption *between webmail clients* is not constrained by CBC (the web handles GCM); the constraint comes from Outlook classic.
 
-## Voir aussi
+## See also
 
-- [SambaFederation (adaptateur de fédération d'identité)](/reference/federation/)
-- [Enrôlement de certificats (SambaCertEnrollment)](/reference/cert-enrollment/)
+- [SambaFederation (identity federation adapter)](/reference/federation/)
+- [Certificate enrollment (SambaCertEnrollment)](/reference/cert-enrollment/)

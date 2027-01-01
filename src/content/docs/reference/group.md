@@ -2,59 +2,59 @@
 title: "SambaGroup"
 ---
 
-`SambaGroup` crée un **groupe** du domaine (groupe de sécurité, portée `Global`, `DomainLocal` ou `Universal`), gère sa **liste de membres** (utilisateurs et groupes gérés), et peut rendre ce groupe **membre de groupes builtin** (délégation d'administration) via `memberOf`. Mode `Managed`.
+`SambaGroup` creates a domain **group** (security group, scope `Global`, `DomainLocal` or `Universal`), manages its **member list** (managed users and groups), and can make the group a **member of built-in groups** (administration delegation) via `memberOf`. `Managed` mode.
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
 kind: SambaGroup
 metadata:
-  name: ingenieurs
+  name: engineers
   namespace: ad
 spec:
   domainRef:
     name: corp
-  name: ingenieurs
+  name: engineers
   scope: Global
-  ouRef:                 # facultatif
+  ouRef:                 # optional
     name: services
-  description: Équipe ingénierie
+  description: Engineering team
   members:
     - kind: SambaUser
       name: alice
     - kind: SambaGroup
-      name: stagiaires
+      name: interns
   deletionPolicy: Delete
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef.name` | — | Le `SambaDomain` servi (même namespace). |
-| `name` | — | `sAMAccountName` du groupe. **Immuable.** |
-| `scope` | `Global` | Portée AD : `Global`, `DomainLocal` ou `Universal`. **Immuable.** |
-| `ouRef.name` | OU racine | `SambaOrganizationalUnit` où placer le groupe. Changer déplace le groupe. |
-| `description` | — | Description (rétablie si déclarée). |
-| `members[]` | — | Membres `{kind, name}` (`SambaUser` ou `SambaGroup`), même namespace/domaine. La liste est **imposée** : un membre ajouté à la main est retiré. Un membre non `Ready` garde le groupe `Ready=False` (raison `ReferenceNotReady`). |
-| `memberOf[]` | — | Groupes **builtin** que ce groupe rejoint (délégation d'admin). Voir ci-dessous. |
-| `deletionPolicy` | `Delete` | `Delete` supprime le groupe ; `Orphan` le laisse. |
+| `domainRef.name` | — | The served `SambaDomain` (same namespace). |
+| `name` | — | The group's `sAMAccountName`. **Immutable.** |
+| `scope` | `Global` | AD scope: `Global`, `DomainLocal` or `Universal`. **Immutable.** |
+| `ouRef.name` | root OU | `SambaOrganizationalUnit` to place the group in. Changing it moves the group. |
+| `description` | — | Description (restored if declared). |
+| `members[]` | — | `{kind, name}` members (`SambaUser` or `SambaGroup`), same namespace/domain. The list is **enforced**: a member added by hand is removed. A member that is not `Ready` keeps the group `Ready=False` (reason `ReferenceNotReady`). |
+| `memberOf[]` | — | **Built-in** groups this group joins (admin delegation). See below. |
+| `deletionPolicy` | `Delete` | `Delete` removes the group; `Orphan` leaves it. |
 
-## Délégation vers les groupes builtin (`memberOf`)
+## Delegation to built-in groups (`memberOf`)
 
-`memberOf` rend ce groupe **membre de groupes builtin** (p. ex. `Domain Admins`, `Backup Operators`). Chaque builtin visé doit figurer dans l'allowlist du domaine [`spec.directory.allowedBuiltinGroups`](/reference/sambadomain/#délégation-vers-les-groupes-builtin) ; sinon le groupe reste `Ready=False`. L'opérateur ne gère **que** l'appartenance de **ce** groupe dans le builtin (il ajoute ou retire son DN), jamais les autres membres ni les ACL du builtin. Pour déléguer de l'admin, mettez les utilisateurs dans ce groupe (`members`) et le groupe dans `Domain Admins`.
+`memberOf` makes this group a **member of built-in groups** (e.g. `Domain Admins`, `Backup Operators`). Each targeted built-in must appear in the domain allowlist [`spec.directory.allowedBuiltinGroups`](/reference/sambadomain/#delegation-to-built-in-groups); otherwise the group stays `Ready=False`. The operator manages **only** this group's membership in the built-in (it adds or removes its DN), never the built-in's other members or ACLs. To delegate admin, put users in this group (`members`) and the group in `Domain Admins`.
 
-:::caution[Délégation d'administration]
-Rendre un groupe membre de `Domain Admins` (ou d'un autre groupe protégé) est une délégation Tier-0. Les ajouts et retraits sont tracés par les Events `BuiltinMembershipGranted` et `BuiltinMembershipRevoked`. L'objet membre hérite d'`adminCount=1` (SDProp) : comportement AD normal.
+:::caution[Administration delegation]
+Making a group a member of `Domain Admins` (or any other protected group) is a Tier-0 delegation. Grants and revocations are traced by the `BuiltinMembershipGranted` and `BuiltinMembershipRevoked` Events. The member object inherits `adminCount=1` (SDProp): normal AD behavior.
 :::
 
 ## `status`
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `objectGUID` | GUID AD du groupe — identité stable, jamais le nom. |
-| `dn` | DN complet du groupe. |
-| `conditions[]` | `Ready` et sa raison (`ReferenceNotReady`, `BuiltinGroupNotAllowed`, `DomainDetached`…). |
+| `objectGUID` | The group's AD GUID — stable identity, never the name. |
+| `dn` | The group's full DN. |
+| `conditions[]` | `Ready` and its reason (`ReferenceNotReady`, `BuiltinGroupNotAllowed`, `DomainDetached`…). |
 
-Voir aussi les [règles communes](/reference/directory/#règles-communes).
+See also the [common rules](/reference/directory/#common-rules).

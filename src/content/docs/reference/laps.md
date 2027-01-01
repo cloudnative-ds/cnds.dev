@@ -1,14 +1,14 @@
 ---
-title: "LAPS (mot de passe administrateur local)"
+title: "LAPS (local administrator password)"
 ---
 
-Windows LAPS fait tourner le mot de passe du compte **administrateur local** de chaque poste et le sauvegarde dans l'objet ordinateur du poste, dans l'annuaire. Chaque machine a ainsi un mot de passe admin local **unique et renouvelé**, au lieu d'un secret commun rejouable d'un poste à l'autre.
+Windows LAPS rotates each machine's **local administrator** password and backs it up into the machine's own computer object in the directory. Every machine then has a **unique, rotated** local admin password instead of one shared secret that can be replayed from one machine to the next.
 
-Le client Windows LAPS est **intégré** à Windows (Server 2019/2022/2025, Windows 10/11 à jour). CNDS **prépare l'annuaire** ; la rotation et l'écriture du mot de passe sont faites par le client Windows (piloté par GPO), et la lecture par l'outil Windows natif (`Get-LapsADPassword`). **L'opérateur ne lit ni ne stocke jamais le mot de passe.**
+The Windows LAPS client is **built into** Windows (Server 2019/2022/2025, Windows 10/11 when patched). CNDS **prepares the directory**; the password is rotated and written by the Windows client (driven by a GPO) and read back with the native Windows tool (`Get-LapsADPassword`). **The operator never reads or stores the password.**
 
-## Activer le support LAPS
+## Enable LAPS support
 
-LAPS s'active sur le `SambaDomain`. L'opérateur étend alors le schéma AD avec les attributs `msLAPS-*` et autorise chaque machine à écrire ses propres attributs (l'équivalent de `Set-LapsADComputerSelfPermission`).
+LAPS is enabled on the `SambaDomain`. The operator then extends the AD schema with the `msLAPS-*` attributes and lets each machine write its own attributes (the equivalent of `Set-LapsADComputerSelfPermission`).
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -23,27 +23,27 @@ spec:
       schemaExtension: true
 ```
 
-:::caution[Irréversible — sauvegardez d'abord]
-Une extension de schéma Active Directory **ne se supprime pas**. Faites un [`SambaDomainBackup`](/reference/backup/) avant d'activer, et une fois à `true` laissez-le à `true` (retirer le bloc `laps` arrête seulement la réconciliation, le schéma reste). L'extension est appliquée **une fois**, par le DC émulateur PDC (maître de schéma), de façon idempotente.
+:::caution[Irreversible — back up first]
+An Active Directory schema extension **cannot be removed**. Take a [`SambaDomainBackup`](/reference/backup/) before enabling it, and once it is `true` keep it `true` (removing the `laps` block only stops reconciling; the schema stays). The extension is applied **once**, by the PDC-emulator DC (schema master), idempotently.
 :::
 
-L'opérateur **recharge le schéma du DC à chaud** (`schemaUpdateNow` via le socket privilégié local) : les attributs sont servis **immédiatement**, sans redémarrage. Ils sont marqués **confidentiels** : non lisibles sans droit explicite.
+The operator **reloads the DC schema live** (`schemaUpdateNow` over the local privileged socket): the attributes are served **immediately**, with no restart. They are marked **confidential**: not readable without an explicit right.
 
-## Politique client (GPO)
+## Client policy (GPO)
 
-Le client Windows LAPS se pilote par stratégie, sous la clé `HKLM\Software\Microsoft\Policies\LAPS`. Poussez-la par GPO avec un [`SambaGroupPolicy`](/reference/grouppolicy/) lié à l'OU des postes :
+The Windows LAPS client is driven by policy under `HKLM\Software\Microsoft\Policies\LAPS`. Push it by GPO with a [`SambaGroupPolicy`](/reference/grouppolicy/) linked to the computers' OU:
 
-| Valeur | Réglage | Sens |
+| Value | Setting | Meaning |
 | --- | --- | --- |
-| `BackupDirectory` | `2` | Sauvegarder dans Active Directory. |
-| `ADPasswordEncryptionEnabled` | `0` | **Mode clair** (voir la limite ci-dessous). |
-| `PasswordLength` | p. ex. `20` | Longueur du mot de passe généré. |
-| `PasswordAgeDays` | p. ex. `30` | Période de rotation. |
-| `PasswordComplexity` | `4` | Majuscules + minuscules + chiffres + spéciaux. |
-| `AdministratorAccountName` | *(vide)* | Compte géré ; vide = l'administrateur local intégré. |
+| `BackupDirectory` | `2` | Back up to Active Directory. |
+| `ADPasswordEncryptionEnabled` | `0` | **Cleartext mode** (see the limitation below). |
+| `PasswordLength` | e.g. `20` | Generated password length. |
+| `PasswordAgeDays` | e.g. `30` | Rotation period. |
+| `PasswordComplexity` | `4` | Upper + lower + digits + specials. |
+| `AdministratorAccountName` | *(empty)* | Managed account; empty = the built-in local administrator. |
 
 <details>
-<summary>Exemple complet : ConfigMap + SambaGroupPolicy</summary>
+<summary>Full example: ConfigMap + SambaGroupPolicy</summary>
 
 ```yaml
 apiVersion: v1
@@ -75,31 +75,31 @@ spec:
       name: laps-policy
   links:
     - ouRef:
-        name: postes        # l'OU où vivent les postes
+        name: workstations   # the OU where the machines live
 ```
 
 </details>
 
-Les postes doivent vivre dans une **OU** à laquelle lier la GPO : la boîte `CN=Computers` intégrée n'accepte pas de GPO. Utilisez [`spec.directory.defaultComputerOURef`](/reference/sambadomain/) pour que les machines jointes atterrissent dans une OU liable.
+The machines must live in an **OU** the GPO can link to: the built-in `CN=Computers` container accepts no GPO. Use [`spec.directory.defaultComputerOURef`](/reference/sambadomain/) so joined machines land in a linkable OU.
 
-Les postes déjà joints appliquent la politique au prochain cycle, ou immédiatement avec `Invoke-LapsPolicyProcessing`.
+Already-joined machines apply the policy at their next cycle, or immediately with `Invoke-LapsPolicyProcessing`.
 
-## Lire le mot de passe
+## Read the password
 
-Un administrateur autorisé lit le mot de passe courant depuis l'annuaire avec l'outil Windows natif :
+An authorized administrator reads the current password from the directory with the native Windows tool:
 
 ```powershell
 Get-LapsADPassword -Identity POSTE01 -AsPlainText
 ```
 
-Les **Domain Admins** peuvent lire par défaut. Pour déléguer la lecture à un autre groupe (sans en faire des admins du domaine), utilisez `Set-LapsADReadPasswordPermission -Identity <OU> -AllowedPrincipals <groupe>`.
+**Domain Admins** can read by default. To delegate reading to another group (without making them domain admins), use `Set-LapsADReadPasswordPermission -Identity <OU> -AllowedPrincipals <group>`.
 
-## Limite : mode chiffré (DPAPI-NG)
+## Limitation: encrypted mode (DPAPI-NG)
 
-Windows LAPS sait chiffrer le mot de passe pour un groupe autorisé (DPAPI-NG, `ADPasswordEncryptionEnabled=1`). Ce mode s'appuie sur le service de distribution de clés de groupe (**GKDI/KDS**) servi par le DC. Samba ne sert pas (encore) ces clés aux clients pour DPAPI-NG : le poste échoue au chiffrement (`0x80090034`). CNDS utilise donc le **mode clair avec attribut confidentiel + ACL**, qui offre une confidentialité équivalente côté annuaire (l'attribut n'est lisible que par les principaux autorisés). Le mode chiffré sera activable quand Samba servira GKDI.
+Windows LAPS can encrypt the password for an authorized group (DPAPI-NG, `ADPasswordEncryptionEnabled=1`). That mode relies on the group key distribution service (**GKDI/KDS**) served by the DC. Samba does not (yet) serve those keys to clients for DPAPI-NG: the machine fails at encryption (`0x80090034`). CNDS therefore uses the **cleartext mode with a confidential attribute + ACL**, which gives equivalent directory-side confidentiality (the attribute is readable only by authorized principals). Encrypted mode will be available once Samba serves GKDI.
 
-## Champs de `spec.directory.laps`
+## `spec.directory.laps` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `schemaExtension` | — | Étend le schéma AD avec les attributs Windows LAPS `msLAPS-*` et le droit étendu de déchiffrement, puis autorise les machines à écrire leurs propres attributs. **Irréversible** ; ne peut pas repasser à `false` une fois `true`. |
+| `schemaExtension` | — | Extends the AD schema with the Windows LAPS `msLAPS-*` attributes and the decryption control-access right, then lets machines write their own attributes. **Irreversible**; cannot go back to `false` once `true`. |

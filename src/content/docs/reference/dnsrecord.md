@@ -2,9 +2,9 @@
 title: "SambaDNSRecord"
 ---
 
-`SambaDNSRecord` gère les **enregistrements DNS** d'un même nom et type (`A`, `AAAA`, `CNAME`, `SRV`, `TXT`, `PTR`) dans une zone du **DNS AD** du domaine — la zone **directe** par défaut, ou une zone gérée par [`SambaDNSZone`](/reference/dnszone/) (p. ex. une zone **inverse** pour les `PTR`). Mode `Managed`.
+`SambaDNSRecord` manages the **DNS records** of one name and type (`A`, `AAAA`, `CNAME`, `SRV`, `TXT`, `PTR`) in a zone of the domain's **AD DNS** — the **forward** zone by default, or a zone managed by [`SambaDNSZone`](/reference/dnszone/) (e.g. a **reverse** zone for `PTR`). `Managed` mode.
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -21,35 +21,35 @@ spec:
   deletionPolicy: Delete
 ```
 
-Enregistrement inverse (`PTR`) dans une zone inverse créée par [`SambaDNSZone`](/reference/dnszone/) :
+Reverse (`PTR`) record in a reverse zone created by [`SambaDNSZone`](/reference/dnszone/):
 
 ```yaml
 spec:
   domainRef: { name: corp }
   zone: "2.0.192.in-addr.arpa"
-  name: "50"                       # dernier octet de 192.0.2.50
+  name: "50"                       # last octet of 192.0.2.50
   type: PTR
   data: ["app.corp.example.org"]
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef.name` | — | Le `SambaDomain` servi (même namespace). |
-| `name` | — | Nom **relatif à la zone** (`app` → `app.<zone>`). Pour un `PTR`, le ou les derniers octets de l'adresse. **Immuable.** |
-| `type` | — | `A`, `AAAA`, `CNAME`, `SRV`, `TXT` ou `PTR`. **Immuable.** |
-| `zone` | zone directe | Zone de l'enregistrement. Absent = zone AD **directe** du domaine ; sinon une zone gérée par [`SambaDNSZone`](/reference/dnszone/) (p. ex. inverse pour les `PTR`). La zone doit exister. **Immuable.** |
-| `data[]` | — | Données de chaque enregistrement, en syntaxe `samba-tool` : une adresse (`A`/`AAAA`), un nom d'hôte (`CNAME`), `"cible port priorité poids"` (`SRV`), un texte (`TXT`), un FQDN (`PTR`). 1 à 16 entrées. |
-| `deletionPolicy` | `Delete` | `Delete` retire les enregistrements créés par la ressource ; `Orphan` les laisse. |
+| `domainRef.name` | — | The served `SambaDomain` (same namespace). |
+| `name` | — | Name **relative to the zone** (`app` → `app.<zone>`). For a `PTR`, the last octet(s) of the address. **Immutable.** |
+| `type` | — | `A`, `AAAA`, `CNAME`, `SRV`, `TXT` or `PTR`. **Immutable.** |
+| `zone` | forward zone | The record's zone. Absent = the domain's **forward** AD zone; otherwise a zone managed by [`SambaDNSZone`](/reference/dnszone/) (e.g. reverse for `PTR`). The zone must exist. **Immutable.** |
+| `data[]` | — | Each record's data, in `samba-tool` syntax: an address (`A`/`AAAA`), a host name (`CNAME`), `"target port priority weight"` (`SRV`), a text (`TXT`), an FQDN (`PTR`). 1 to 16 entries. |
+| `deletionPolicy` | `Delete` | `Delete` removes the records the resource created; `Orphan` leaves them. |
 
-## Comportement
+## Behavior
 
-La ressource ajoute les enregistrements manquants et ne supprime **que ceux qu'elle a créés** (`status.applied`) : les enregistrements ajoutés à la main, ou par les machines du domaine, ne sont jamais retirés. En mode `Detached`, elle reste `Ready=False` (raison `DomainDetached`) et n'écrit rien. Voir les [règles communes](/reference/directory/#règles-communes).
+The resource adds the missing records and removes **only those it created** (`status.applied`): records added by hand, or by the domain's machines, are never removed. In `Detached` mode it stays `Ready=False` (reason `DomainDetached`) and writes nothing. See the [common rules](/reference/directory/#common-rules).
 
 ## `status`
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `applied[]` | Les données d'enregistrement créées par cette ressource — les seules jamais retirées. |
-| `conditions[]` | `Ready` et sa raison (`DomainDetached`, erreur DNS…). |
+| `applied[]` | The record data created by this resource — the only ones ever removed. |
+| `conditions[]` | `Ready` and its reason (`DomainDetached`, DNS error…). |

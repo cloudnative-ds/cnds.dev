@@ -2,9 +2,9 @@
 title: "SambaUser"
 ---
 
-`SambaUser` crée un **utilisateur** du domaine — une personne **ou** un compte de service. L'exemple ci-dessous est un compte de service (`svc-sql`, avec SPN et keytab) ; pour un **utilisateur humain**, ce sont les mêmes champs sans `servicePrincipalNames` ni `keytab`. Mode `Managed`.
+`SambaUser` creates a domain **user** — a person **or** a service account. The example below is a service account (`svc-sql`, with SPN and keytab); for a **human user**, use the same fields without `servicePrincipalNames` or `keytab`. `Managed` mode.
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -16,14 +16,14 @@ spec:
   domainRef:
     name: corp
   sAMAccountName: svc-sql
-  ouRef:                 # facultatif
+  ouRef:                 # optional
     name: services
   passwordSecretRef:
     name: svc-sql-pw
     key: password
   servicePrincipalNames: ["MSSQLSvc/sql.corp.example.org:1433"]
-  displayName: Service SQL
-  description: Compte de service
+  displayName: SQL Service
+  description: Service account
   mail: svc-sql@corp.example.org
   flags:
     passwordNeverExpires: true
@@ -32,48 +32,46 @@ spec:
   deletionPolicy: Delete
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef.name` | — | Le `SambaDomain` servi (même namespace). |
-| `sAMAccountName` | — | Nom de connexion du compte. **Immuable.** |
-| `ouRef.name` | OU racine | `SambaOrganizationalUnit` où placer le compte. Changer déplace le compte. |
-| `passwordSecretRef` | — | `{name, key}` du Secret portant le mot de passe (voir [Mot de passe](#mot-de-passe)). |
-| `servicePrincipalNames[]` | — | SPN du compte. Liste présente = **imposée** ; absente = non touchée. |
-| `keytab.secretName` | — | Si présent, l'agent exporte un keytab Kerberos du compte (principal **et** SPN) vers ce Secret (clé `krb5.keytab`) — mécanisme qu'utilise [`SambaServiceAccount`](/reference/serviceaccount/). |
-| `flags` | — | Bits de compte gérés (voir [Drapeaux](#drapeaux)). |
-| `delegation` | — | Délégation Kerberos contrainte / RBCD (voir [Délégation](#delegation)). |
-| `displayName`, `description`, `mail` | — | Attributs rétablis s'ils sont déclarés. |
-| `deletionPolicy` | `Delete` | `Delete` supprime le compte ; `Orphan` le laisse. |
+| `domainRef.name` | — | The served `SambaDomain` (same namespace). |
+| `sAMAccountName` | — | The account's logon name. **Immutable.** |
+| `ouRef.name` | root OU | `SambaOrganizationalUnit` to place the account in. Changing it moves the account. |
+| `passwordSecretRef` | — | `{name, key}` of the Secret holding the password (see [Password](#password)). |
+| `servicePrincipalNames[]` | — | The account's SPNs. List present = **enforced**; absent = untouched. |
+| `keytab.secretName` | — | If set, the agent exports a Kerberos keytab of the account (principal **and** SPNs) to this Secret (key `krb5.keytab`) — the mechanism [`SambaServiceAccount`](/reference/serviceaccount/) uses. |
+| `flags` | — | Managed account bits (see [Flags](#flags)). |
+| `delegation` | — | Constrained Kerberos / RBCD delegation (see [Delegation](#delegation)). |
+| `displayName`, `description`, `mail` | — | Attributes restored if declared. |
+| `deletionPolicy` | `Delete` | `Delete` removes the account; `Orphan` leaves it. |
 
-Le compte est créé **actif** (`userAccountControl 512`), sous l'OU indiquée.
+The account is created **enabled** (`userAccountControl 512`), under the given OU.
 
-<a id="mot-de-passe"></a>
+## Password
 
-## Mot de passe
+The password is read from `passwordSecretRef`, applied at creation and then **only when the Secret value changes** (`pwdLastSet` does not move on loops with no change). To change or reset it, update the Secret value: that is the **only** trigger — there is no cleartext password field in the resource. Missing Secret or key → `Ready=False`, reason `SecretNotFound`. The value never appears in a log, Event or status; `status.passwordHash` is a one-way HMAC fingerprint, not reversible outside the DC's volume.
 
-Le mot de passe est lu depuis `passwordSecretRef`, appliqué à la création puis **seulement quand la valeur du Secret change** (`pwdLastSet` ne bouge pas sur les boucles sans changement). Pour le changer ou le réinitialiser, mettez à jour la valeur du Secret : c'est le **seul** déclencheur, il n'y a pas de champ mot de passe en clair dans la ressource. Secret ou clé absents → `Ready=False`, raison `SecretNotFound`. La valeur n'apparaît jamais dans un journal, un Event ni un statut ; `status.passwordHash` est une empreinte HMAC non réversible hors du volume du DC.
+<a id="flags"></a>
 
-<a id="drapeaux"></a>
+## Flags (`flags`)
 
-## Drapeaux (`flags`)
+If the block is present, managed bits are enforced and the other `userAccountControl` bits are preserved:
 
-Si le bloc est présent, les bits gérés sont imposés et les autres bits de `userAccountControl` conservés :
-
-| Drapeau | Effet |
+| Flag | Effect |
 | --- | --- |
-| `disabled` | Désactive le compte. |
-| `passwordNeverExpires` | Le mot de passe n'expire jamais. |
-| `smartcardRequired` | Exige une **ouverture de session par carte à puce** (`UF_SMARTCARD_REQUIRED`). Cohérent avec les templates PKINIT/smartcard de [`SambaCertEnrollment`](/reference/cert-enrollment/) ; sous le profil Hardened (NTLM désactivé), rend le logon par certificat de fait obligatoire. |
-| `mustChangePassword` | Force un **changement à la prochaine ouverture** (`pwdLastSet=0`). Appliqué quand l'opérateur (ré)écrit le mot de passe ; le changement propre de l'utilisateur ne le re-force jamais. Mutuellement exclusif avec `passwordNeverExpires`. |
-| `accountExpires` | Instant d'**expiration du compte** (RFC3339), p. ex. `2027-06-01T00:00:00Z`. Absent = n'expire jamais. Pour les comptes prestataires/temporaires. |
+| `disabled` | Disables the account. |
+| `passwordNeverExpires` | The password never expires. |
+| `smartcardRequired` | Requires **smart-card logon** (`UF_SMARTCARD_REQUIRED`). Consistent with the PKINIT/smartcard templates of [`SambaCertEnrollment`](/reference/cert-enrollment/); under the Hardened profile (NTLM disabled), it makes certificate logon effectively mandatory. |
+| `mustChangePassword` | Forces a **change at next logon** (`pwdLastSet=0`). Applied when the operator (re)writes the password; the user's own change never re-forces it. Mutually exclusive with `passwordNeverExpires`. |
+| `accountExpires` | Account **expiry** instant (RFC3339), e.g. `2027-06-01T00:00:00Z`. Absent = never expires. For contractor/temporary accounts. |
 
 <a id="delegation"></a>
 
-## Délégation Kerberos (`delegation`)
+## Kerberos delegation (`delegation`)
 
-Un compte de service peut être autorisé à **se faire passer pour un utilisateur** auprès d'un autre service (délégation Kerberos contrainte). Le bloc `delegation` impose exactement l'état déclaré ; l'agent l'applique via `samba-tool delegation`.
+A service account can be allowed to **impersonate a user** to another service (constrained Kerberos delegation). The `delegation` block enforces exactly the declared state; the agent applies it via `samba-tool delegation`.
 
 ```yaml
 spec:
@@ -81,32 +79,32 @@ spec:
   servicePrincipalNames:
     - http/web.corp.example.org
   delegation:
-    allowedToDelegateTo:           # délégation contrainte (KCD, S4U2Proxy)
+    allowedToDelegateTo:           # constrained delegation (KCD, S4U2Proxy)
       - cifs/fs.corp.example.org
-    protocolTransition: false      # true = S4U2Self (transition de protocole)
-    allowedToActOnBehalfOf:        # délégation basée sur la ressource (RBCD)
+    protocolTransition: false      # true = S4U2Self (protocol transition)
+    allowedToActOnBehalfOf:        # resource-based delegation (RBCD)
       - app-backend$
 ```
 
-| Champ | Attribut AD | Rôle |
+| Field | AD attribute | Role |
 | --- | --- | --- |
-| `allowedToDelegateTo[]` | `msDS-AllowedToDelegateTo` | SPN des services auxquels ce compte peut déléguer (**contrainte / KCD**, S4U2Proxy). Liste gérée exactement. Kerberos uniquement sauf si `protocolTransition`. |
-| `protocolTransition` | `UF_TRUSTED_TO_AUTHENTICATE_FOR_DELEGATION` | Autorise **S4U2Self** (transition de protocole). Sans lui, la délégation contrainte reste Kerberos seul. |
-| `allowedToActOnBehalfOf[]` | `msDS-AllowedToActOnBehalfOfOtherIdentity` | Comptes (par `sAMAccountName`, `$` final pour une machine) autorisés à déléguer **vers** ce compte (**RBCD**) — configuré sur la ressource, sans privilège sur le front-end. |
+| `allowedToDelegateTo[]` | `msDS-AllowedToDelegateTo` | SPNs of services this account may delegate to (**constrained / KCD**, S4U2Proxy). List managed exactly. Kerberos only unless `protocolTransition`. |
+| `protocolTransition` | `UF_TRUSTED_TO_AUTHENTICATE_FOR_DELEGATION` | Allows **S4U2Self** (protocol transition). Without it, constrained delegation stays Kerberos-only. |
+| `allowedToActOnBehalfOf[]` | `msDS-AllowedToActOnBehalfOfOtherIdentity` | Accounts (by `sAMAccountName`, trailing `$` for a machine) allowed to delegate **to** this account (**RBCD**) — configured on the resource, with no privilege on the front-end. |
 
-La **délégation non contrainte** (`UF_TRUSTED_FOR_DELEGATION`) n'est **pas exposée** : c'est une invitation permanente à l'impersonation.
+**Unconstrained** delegation (`UF_TRUSTED_FOR_DELEGATION`) is **not exposed**: it is a standing invitation to impersonate anyone.
 
-:::note[Vérifier]
-Sur le DC : `samba-tool delegation show <compte>` montre les trois attributs (`UF_TRUSTED_FOR_DELEGATION` doit rester `False`).
+:::note[Verify]
+On the DC: `samba-tool delegation show <account>` shows all three attributes (`UF_TRUSTED_FOR_DELEGATION` must stay `False`).
 :::
 
 ## `status`
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `objectGUID` | GUID AD du compte — identité stable, jamais le nom. |
-| `dn` | DN complet du compte. |
-| `passwordHash` | Empreinte HMAC du mot de passe appliqué (jamais la valeur). |
-| `conditions[]` | `Ready` et sa raison (`SecretNotFound`, `DomainDetached`…). |
+| `objectGUID` | The account's AD GUID — stable identity, never the name. |
+| `dn` | The account's full DN. |
+| `passwordHash` | HMAC fingerprint of the applied password (never the value). |
+| `conditions[]` | `Ready` and its reason (`SecretNotFound`, `DomainDetached`…). |
 
-Voir aussi les [règles communes](/reference/directory/#règles-communes).
+See also the [common rules](/reference/directory/#common-rules).

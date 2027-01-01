@@ -1,14 +1,14 @@
 ---
-title: "GPO hors opérateur, adoption et durcissement"
+title: "GPOs outside the operator, adoption and hardening"
 ---
 
-Gérer les GPO créées en dehors de CNDS, les adopter sous gestion, et le comportement des valeurs de registre persistantes.
+Manage GPOs created outside CNDS, adopt them under management, and the behaviour of persistent registry values.
 
-## GPO créées hors de l'opérateur
+## GPOs created outside the operator
 
-Une GPO créée hors de l'opérateur — à la main (`samba-tool gpo create`, RSAT), par un autre outil, ou laissée par un passage en mode `Detached` — s'applique aux clients mais n'est décrite par aucune `SambaGroupPolicy`.
+A GPO created outside the operator — by hand (`samba-tool gpo create`, RSAT), by another tool, or left behind by a switch to `Detached` mode — applies to clients but is described by no `SambaGroupPolicy`.
 
-Le détenteur du rôle PDC scanne périodiquement les `groupPolicyContainer` sous `CN=Policies` et compare au jeu possédé par les `SambaGroupPolicy` du domaine. Les GPO orphelines, hors les deux GPO par défaut du domaine, sont reportées dans une condition `GPOUnmanaged` sur le `SambaDomain` :
+The PDC role holder periodically scans the `groupPolicyContainer` objects under `CN=Policies` and compares them to the set owned by the domain's `SambaGroupPolicy` resources. The orphaned GPOs, apart from the domain's two default GPOs, are reported in a `GPOUnmanaged` condition on the `SambaDomain`:
 
 ```console
 $ kubectl get sambadomain corp -o jsonpath='{.status.conditions[?(@.type=="GPOUnmanaged")].message}'
@@ -16,36 +16,36 @@ $ kubectl get sambadomain corp -o jsonpath='{.status.conditions[?(@.type=="GPOUn
 (TEST machine domain {636791C8-...}, ...); created out of band — left in place for an admin to review/import/remove
 ```
 
-L'opérateur ne supprime jamais une GPO étrangère : il la signale, et l'admin la revoit, la réimporte ou la retire. `GPOUnmanaged=False` (`AllManaged`) quand toute GPO est possédée par une `SambaGroupPolicy`.
+The operator never removes a foreign GPO: it reports it, and the admin reviews it, re-imports it or removes it. `GPOUnmanaged=False` (`AllManaged`) when every GPO is owned by a `SambaGroupPolicy`.
 
-### Adopter une GPO existante
+### Adopting an existing GPO
 
-Pour importer une GPO étrangère sous gestion plutôt que de la recréer, posez `spec.adoptGUID` avec le GUID affiché dans `status.unmanagedGPOs` :
+To import a foreign GPO under management rather than recreate it, set `spec.adoptGUID` with the GUID shown in `status.unmanagedGPOs`:
 
 ```yaml
 spec:
   domainRef:
     name: corp
-  adoptGUID: "{DEA9807A-D7A1-4AE0-AB8C-D3B21CF1634B}"   # GPC existant, repris en place
+  adoptGUID: "{DEA9807A-D7A1-4AE0-AB8C-D3B21CF1634B}"   # existing GPC, taken over in place
 ```
 
-À la première réconciliation, l'opérateur adopte ce GPC (`status.guid = adoptGUID`, sans doublon). Supprimer ensuite le CR (deletionPolicy `Delete`) délie et supprime proprement le GPC.
+On the first reconciliation, the operator adopts this GPC (`status.guid = adoptGUID`, no duplicate). Deleting the CR afterwards (deletionPolicy `Delete`) cleanly unlinks and removes the GPC.
 
-Tant que le CR ne déclare pas un aspect, l'opérateur prend la propriété seulement et laisse l'existant en place :
+As long as the CR does not declare an aspect, the operator takes ownership only and leaves the existing one in place:
 
-- `spec.registry` absent → le `Registry.pol` est conservé (pas réécrit vide) ;
-- `spec.links` absent → les liens existants sont conservés (`links: []` signifie explicitement « aucun lien ») ;
-- `spec.displayName` absent → le nom est conservé.
+- `spec.registry` absent → the `Registry.pol` is kept (not rewritten empty);
+- `spec.links` absent → the existing links are kept (`links: []` explicitly means "no links");
+- `spec.displayName` absent → the name is kept.
 
-Déclarer un de ces champs le rend au contrôle du CR. Adopter une GPO puis la supprimer ne la détruit donc jamais entre-temps.
+Declaring one of these fields hands it back to the CR's control. Adopting a GPO and then deleting it therefore never destroys it in the meantime.
 
-Pour pré-remplir le CR avant adoption, `SambaDomain.status.unmanagedGPODetails` donne, par GPO non gérée : ses `links` (DN des conteneurs), son `registry` (le `Registry.pol` décodé en `policy.json`, prêt pour un ConfigMap) et `otherExtensions` (les CSE non-Registry — préférences, scripts, sécurité — que CNDS ne reproduit pas).
+To pre-fill the CR before adoption, `SambaDomain.status.unmanagedGPODetails` gives, per unmanaged GPO: its `links` (container DNs), its `registry` (the `Registry.pol` decoded to `policy.json`, ready for a ConfigMap) and `otherExtensions` (the non-Registry CSEs — preferences, scripts, security — that CNDS does not reproduce).
 
-## Valeurs persistantes (« tattooing »)
+## Persistent values ("tattooing")
 
-Windows ne retire une valeur de registre à la fin d'une GPO que si elle est écrite dans une ruche managée : `Software\Policies\…` ou `…\CurrentVersion\Policies\…`. Une valeur écrite ailleurs (par exemple `System\CurrentControlSet\Control\Lsa`) reste sur le poste après le retrait de la GPO — c'est le *tattooing*.
+Windows only removes a registry value at the end of a GPO if it is written to a managed hive: `Software\Policies\…` or `…\CurrentVersion\Policies\…`. A value written elsewhere (for example `System\CurrentControlSet\Control\Lsa`) remains on the machine after the GPO is removed — this is *tattooing*.
 
-À chaque réconciliation, les clés d'une `SambaGroupPolicy` hors ruche managée sont reportées dans une condition `RegistryTattoo` sur la ressource :
+On each reconciliation, the keys of a `SambaGroupPolicy` outside a managed hive are reported in a `RegistryTattoo` condition on the resource:
 
 ```console
 $ kubectl get sambagrouppolicy durcissement -o jsonpath='{.status.conditions[?(@.type=="RegistryTattoo")].message}'
@@ -53,32 +53,32 @@ $ kubectl get sambagrouppolicy durcissement -o jsonpath='{.status.conditions[?(@
 unlinked (System\CurrentControlSet\Control\Lsa); prefer typed security fields
 ```
 
-La GPO s'applique quand même ; l'opérateur signale ce qui ne reviendra pas. `RegistryTattoo=False` (`AllManaged`) quand toutes les clés sont sous une ruche managée.
+The GPO applies anyway; the operator reports what will not revert. `RegistryTattoo=False` (`AllManaged`) when all keys are under a managed hive.
 
-### Options de sécurité typées (`spec.securityOptions`)
+### Typed security options (`spec.securityOptions`)
 
-Pour les *Security Options* NTLM/SMB, qui tatouent par nature, préférez les champs typés au registre brut. L'opérateur écrit une valeur explicite dans chaque état, ce qui permet de revenir en arrière en posant la valeur non durcie plutôt qu'en retirant l'entrée.
+For the NTLM/SMB *Security Options*, which tattoo by nature, prefer the typed fields over raw registry. The operator writes an explicit value in each state, which allows reverting by setting the non-hardened value rather than removing the entry.
 
 ```yaml
 spec:
   securityOptions:
     smbSigningClient: true        # LanmanWorkstation\…\RequireSecuritySignature = 1 (false = 0)
     smbSigningServer: true        # LanManServer\…\RequireSecuritySignature = 1
-    lmCompatibilityLevel: 5       # Lsa\LmCompatibilityLevel 0–5 (5 = NTLMv2 only ; 3 = défaut moderne)
+    lmCompatibilityLevel: 5       # Lsa\LmCompatibilityLevel 0–5 (5 = NTLMv2 only; 3 = modern default)
     outgoingNTLMTraffic: 2        # Lsa\MSV1_0\RestrictSendingNTLMTraffic 0=allow 1=audit 2=deny
 ```
 
-Pour revenir en arrière, posez la valeur non durcie (`smbSigningClient: false`, `lmCompatibilityLevel: 3`, `outgoingNTLMTraffic: 0`) : l'opérateur la réécrit sur le client. Un champ nil n'est pas géré. Ces champs sont fusionnés avec `registry` et rendus côté Machine ; ils ne déclenchent pas l'alerte `RegistryTattoo`.
+To revert, set the non-hardened value (`smbSigningClient: false`, `lmCompatibilityLevel: 3`, `outgoingNTLMTraffic: 0`): the operator rewrites it on the client. A nil field is not managed. These fields are merged with `registry` and rendered on the Machine side; they do not trigger the `RegistryTattoo` alert.
 
-## Édition visuelle
+## Visual editing
 
-La [console web](/console-web/) édite les GPO visuellement : liens et héritage, modélisation, et un éditeur de stratégie qui lit les modèles d'administration (ADMX) et écrit le `policy.json`. Le contrat reste UI → JSON → ConfigMap → `SambaGroupPolicy`, et l'UI passe par des modifications en attente (différences, YAML, export GitOps) avant d'écrire.
+The [web console](/console-web/) edits GPOs visually: links and inheritance, modeling, and a policy editor that reads the administrative templates (ADMX) and writes the `policy.json`. The contract remains UI → JSON → ConfigMap → `SambaGroupPolicy`, and the UI goes through pending changes (diffs, YAML, GitOps export) before writing.
 
-- **Magasin de modèles** : les modèles d'administration sont des ConfigMaps étiquetées `cnds.dev/policy-definitions=true` dans le namespace du domaine. Ajouter des modèles revient à ajouter une ConfigMap. Un jeu de base est intégré au plugin.
-- **Adoption** : une GPO créée hors CNDS apparaît dans la console avec ses extensions ; un bouton « Adopter dans CNDS » produit la `SambaGroupPolicy` correspondante (`adoptGUID`).
-- **Tatouage** : les réglages qui tatouent le registre y sont signalés, comme par `RegistryTattoo`.
+- **Template store**: the administrative templates are ConfigMaps labeled `cnds.dev/policy-definitions=true` in the domain's namespace. Adding templates amounts to adding a ConfigMap. A base set is bundled into the plugin.
+- **Adoption**: a GPO created outside CNDS appears in the console with its extensions; an "Adopt into CNDS" button produces the corresponding `SambaGroupPolicy` (`adoptGUID`).
+- **Tattooing**: the settings that tattoo the registry are flagged there, as with `RegistryTattoo`.
 
-![Héritage des stratégies sur une OU](/assets/ui/gpo-heritage.png)
+![Policy inheritance on an OU](/assets/ui/gpo-heritage.png)
 
-![Nouvelle GPO liée à une OU](/assets/ui/gpo-nouvelle.png)
+![New GPO linked to an OU](/assets/ui/gpo-nouvelle.png)
 

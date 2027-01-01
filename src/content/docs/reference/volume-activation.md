@@ -1,86 +1,86 @@
 ---
-title: "Activation en volume (ADBA)"
+title: "Volume activation (ADBA)"
 ---
 
-L'**activation basée sur Active Directory** (ADBA, *Active Directory-Based Activation*) active les postes Windows sous licence en volume **via l'annuaire**, sans serveur KMS (pas de service sur le port 1688) ni émulateur. Un objet d'activation est stocké une fois dans la partition de **configuration** de la forêt ; les postes joints au domaine s'activent **automatiquement** en le lisant.
+**Active Directory-Based Activation** (ADBA) activates volume-licensed Windows machines **through the directory** — no KMS host (no service on port 1688) and no emulator. An activation object is stored once in the forest's **configuration** partition; domain-joined machines activate **automatically** by reading it.
 
-CNDS **héberge** cet objet dans son annuaire : la classe `msSPP-ActivationObject` et le conteneur `CN=Activation Objects,CN=Microsoft SPP,CN=Services,CN=Configuration` sont présents dans le schéma Samba. **CNDS ne manipule jamais votre clé de licence** : l'objet est créé par l'outillage Windows avec votre clé, puis validé par le service d'activation Microsoft.
+CNDS **hosts** this object in its directory: the `msSPP-ActivationObject` class and the `CN=Activation Objects,CN=Microsoft SPP,CN=Services,CN=Configuration` container are present in the Samba schema. **CNDS never handles your license key**: the object is created by Windows tooling with your key, then validated by the Microsoft activation service.
 
-:::note[Composant équivalent Microsoft]
-L'ADBA s'appuie sur des mécanismes et des outils Microsoft publiquement documentés. `Active Directory`, `Windows` et `Windows Server` sont des marques de Microsoft. Voir la page [propriété intellectuelle et licences](/legal/).
+:::note[Microsoft-equivalent component]
+ADBA builds on publicly documented Microsoft mechanisms and tools. `Active Directory`, `Windows` and `Windows Server` are trademarks of Microsoft. See the [IP & licenses](/legal/).
 :::
 
-:::note[Votre clé reste chez vous]
-Par conception, **CNDS ne détient jamais de CSVLK**. L'objet d'activation est créé avec **votre** clé de contrat volume, depuis **votre** outillage Windows, et validé par Microsoft ; CNDS fournit et **sert l'annuaire** qui l'héberge (schéma et conteneurs présents). L'activation de bout en bout se **valide dans votre environnement**, avec votre clé et un poste Windows — comme toute intégration ADBA.
+:::note[Your key stays with you]
+By design, **CNDS never holds a CSVLK**. The activation object is created with **your** volume-contract key, from **your** Windows tooling, and validated by Microsoft; CNDS provides and **serves the directory** that hosts it (schema and containers present). End-to-end activation is **validated in your environment**, with your key and a Windows machine — as with any ADBA integration.
 :::
 
-## Prérequis
+## Prerequisites
 
-- **Schéma** : la forêt doit être au schéma **Windows Server 2012 (ou ultérieur)**. Un domaine CNDS provisionné au niveau fonctionnel adéquat le fournit.
-- **CSVLK** (*KMS host key*) : votre **clé de licence en volume**, émise par Microsoft. **CNDS n'en fournit aucune et n'en stocke aucune** — voir [Obtenir la CSVLK](#obtenir-la-csvlk) ci-dessous.
-- **Droits** : un compte membre du **« Licensing Security Group »**, ou disposant d'un **accès lecture/écriture** sur le conteneur `CN=Activation Objects,…`. L'appartenance Enterprise Admins n'est requise **que** pour créer ce groupe la première fois (script *Appendix A* de la doc Microsoft, qui crée le groupe `MS SPP Licensing Administrators` et lui donne `GenericAll` sur le conteneur).
+- **Schema**: the forest must be at the **Windows Server 2012 (or later)** schema. A CNDS domain provisioned at the right functional level provides it.
+- **CSVLK** (*KMS host key*): your **volume license key**, issued by Microsoft. **CNDS provides none and stores none** — see [Obtaining the CSVLK](#obtaining-the-csvlk) below.
+- **Rights**: an account in the **"Licensing Security Group"**, or with **read/write access** to the `CN=Activation Objects,…` container. Enterprise Admins membership is required **only** to create that group the first time (Microsoft's *Appendix A* script, which creates the `MS SPP Licensing Administrators` group and grants it `GenericAll` on the container).
 
-## Obtenir la CSVLK
+## Obtaining the CSVLK
 
-On ne **génère pas** la CSVLK : Microsoft l'émet dès lors que vous avez un **contrat de licences en volume** (EA, Open Value, MPSA, CSP…). Pour la récupérer :
+You do **not generate** the CSVLK: Microsoft issues it once you have a **volume licensing agreement** (EA, Open Value, MPSA, CSP…). To retrieve it:
 
 1. **Microsoft 365 admin center** → **Billing → Your products → Volume licensing → Downloads & keys**.
-2. Survolez le produit visé → **View keys**.
-3. Prenez la clé de **type KMS** correspondant au **produit ET à l'édition** à activer (Windows 11 Enterprise, Windows Server 2022, Office…). Cette clé KMS **est** la CSVLK.
+2. Hover the target product → **View keys**.
+3. Take the **KMS**-type key for the **product AND edition** you want to activate (Windows 11 Enterprise, Windows Server 2022, Office…). That KMS key **is** the CSVLK.
 
-*Repli* : l'ancien **VLSC** (Volume Licensing Service Center), section **Product Keys**.
+*Fallback*: the legacy **VLSC** (Volume Licensing Service Center), **Product Keys** section.
 
-:::tip[Si la clé n'apparaît pas]
-Pour un produit très récent (p. ex. Windows Server 2025), la clé KMS peut n'être **pas encore publiée** dans le portail. Contactez alors le **Volume Licensing Support**. Il faut par ailleurs une **entitlement** pour ce produit **et** son édition.
+:::tip[If the key is missing]
+For a very recent product (e.g. Windows Server 2025) the KMS key may **not be published yet** in the portal. Contact **Volume Licensing Support** then. You also need an **entitlement** for that product **and** edition.
 :::
 
-## Depuis quel poste
+## From which machine
 
-Depuis **n'importe quel ordinateur joint au domaine** exécutant **Windows Server 2012 / Windows 8 ou ultérieur** — **pas uniquement un serveur**. Deux voies :
+From **any domain-joined computer** running **Windows Server 2012 / Windows 8 or later** — **not only a server**. Two routes:
 
-- **Ligne de commande** `slmgr.vbs` (poste serveur **ou** client).
-- **Assistant Volume Activation Tools** (rôle *Volume Activation Services*, Windows Server uniquement) → *CSVLK Installation wizard* → *Activate AD*.
+- **Command line** `slmgr.vbs` (server **or** client machine).
+- **Volume Activation Tools wizard** (*Volume Activation Services* role, Windows Server only) → *CSVLK Installation wizard* → *Activate AD*.
 
-L'accès administrateur local n'est pas nécessaire ; seul l'accès au conteneur l'est.
+Local administrator access is not required; only access to the container is.
 
-## Créer l'objet d'activation
+## Create the activation object
 
-### En ligne
+### Online
 
 ```bat
-slmgr.vbs /ad-activation-online <CSVLK> ["Nom de l'objet"]
+slmgr.vbs /ad-activation-online <CSVLK> ["Activation Object name"]
 ```
 
-Collecte les données Active Directory et active la forêt en ligne (le nom de l'objet est optionnel).
+Collects Active Directory data and activates the forest online (the object name is optional).
 
-### Hors ligne (téléphone)
+### Offline (phone)
 
-Quand l'accès Internet n'est pas disponible :
+When internet access is not available:
 
 ```bat
-rem 1) obtenir l'Installation ID (IID)
+rem 1) get the Installation ID (IID)
 slmgr.vbs /ad-activation-get-IID <CSVLK>
 
-rem 2) appeler le service d'activation Microsoft avec l'IID → il renvoie un Confirmation ID (CID)
+rem 2) call the Microsoft activation service with the IID -> it returns a Confirmation ID (CID)
 
-rem 3) appliquer le CID
-slmgr.vbs /ad-activation-apply-cid <CSVLK> <Confirmation ID> ["Nom de l'objet"]
+rem 3) apply the CID
+slmgr.vbs /ad-activation-apply-cid <CSVLK> <Confirmation ID> ["Activation Object name"]
 ```
 
-L'assistant Volume Activation Tools propose aussi la saisie du CID (activation par téléphone).
+The Volume Activation Tools wizard also offers entering the CID (phone activation).
 
-## Vérifier
+## Verify
 
-- Lister les objets d'activation visibles : `slmgr.vbs /ao-list`.
-- Inspecter l'objet (clé partielle, product ID KMS, éditions prises en charge, date) via **ADSI Edit** sur `CN=Activation Objects,CN=Microsoft SPP,CN=Services,CN=Configuration`, ou via Volume Activation Services. L'objet **n'est pas modifiable** ; pour le retirer : `slmgr.vbs /del-ao <DN|RDN>`.
-- **Côté client** : un poste Windows Server 2012 / Windows 8+ sous licence en volume, en rejoignant le domaine, **s'active automatiquement** et le reste tant qu'il reste joint et en contact avec le domaine. Pour forcer l'ADBA seule : `slmgr.vbs /act-type 1`.
+- List the visible activation objects: `slmgr.vbs /ao-list`.
+- Inspect the object (partial key, KMS product ID, supported editions, date) via **ADSI Edit** on `CN=Activation Objects,CN=Microsoft SPP,CN=Services,CN=Configuration`, or via Volume Activation Services. The object **cannot be edited**; to remove it: `slmgr.vbs /del-ao <DN|RDN>`.
+- **Client side**: a volume-licensed Windows Server 2012 / Windows 8+ machine, when it joins the domain, **activates automatically** and stays activated as long as it remains joined and in contact with the domain. To force ADBA only: `slmgr.vbs /act-type 1`.
 
-## Rôle de CNDS
+## CNDS's role
 
-CNDS **sert** l'objet depuis son annuaire (même mécanique d'hébergement que pour l'ancre NTAuth), sans jamais voir votre CSVLK. Une ressource `SambaVolumeActivation` destinée à **observer** l'état des objets (SKU, product ID, jamais la clé) et à garantir le conteneur est **prévue** ; en attendant, la création et la gestion se font avec l'outillage Windows ci-dessus.
+CNDS **serves** the object from its directory (the same hosting mechanism as the NTAuth anchor), without ever seeing your CSVLK. A `SambaVolumeActivation` resource to **observe** object state (SKU, product ID, never the key) and ensure the container is **planned**; meanwhile, creation and management use the Windows tooling above.
 
-## Références upstream
+## Upstream references
 
-- [Déployer l'activation basée sur Active Directory](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn502534(v=ws.11))
-- [Options Slmgr.vbs pour l'activation en volume (IID/CID, `/ad-activation-*`)](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn502540(v=ws.11))
-- [MS-ADSC — classe `msSPP-ActivationObject`](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-adsc/0e118a4b-fc2a-48c5-ae7d-55ce9f6f9ea8)
+- [Deploy Active Directory-Based Activation](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn502534(v=ws.11))
+- [Slmgr.vbs options for volume activation (IID/CID, `/ad-activation-*`)](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn502540(v=ws.11))
+- [MS-ADSC — `msSPP-ActivationObject` class](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-adsc/0e118a4b-fc2a-48c5-ae7d-55ce9f6f9ea8)

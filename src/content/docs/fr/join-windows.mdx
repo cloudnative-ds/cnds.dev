@@ -1,0 +1,99 @@
+---
+title: "Rejoindre un poste Windows au domaine"
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Le domaine est durci : NTLM est désactivé (`ntlm auth = disabled`). Les postes Windows rejoignent donc le domaine en Kerberos. Le join standard — interface graphique ou `Add-Computer` — fonctionne en Kerberos à condition de présenter le compte d'administration sous forme UPN (`administrateur@corp.example.org`), et non NetBIOS (`CORP\administrateur`).
+
+## Prérequis
+
+1. **DNS du poste → le DC.** Le serveur DNS du poste doit être l'adresse du contrôleur de domaine (l'IP `LoadBalancer` du service DC). C'est lui qui publie les enregistrements `SRV` du domaine.
+   ```powershell
+   Get-NetAdapter | Where-Object Status -eq Up |
+     Set-DnsClientServerAddress -ServerAddresses 192.168.0.202   # IP du DC
+   Clear-DnsClientCache
+   ```
+2. **Résolution SRV.** Doit renvoyer le DC :
+   ```powershell
+   Resolve-DnsName -Type SRV _ldap._tcp.corp.example.org   # -> dc-0.corp.example.org
+   ```
+3. **Horloge synchronisée** (Kerberos tolère ~5 min d'écart). Le DC sert le NTP signé ; vérifier l'écart :
+   ```powershell
+   w32tm /stripchart /computer:192.168.0.202 /samples:1 /dataonly
+   ```
+4. **Un compte autorisé à joindre des machines** (un administrateur du domaine convient).
+
+## Join en ligne (Kerberos)
+
+:::caution[Credential au format UPN]
+Présentez le compte sous la forme `administrateur@corp.example.org` (UPN), jamais `CORP\administrateur` (NetBIOS).
+:::
+
+Un poste encore en workgroup ne peut pas traduire le nom NetBIOS `CORP` en realm Kerberos `CORP.EXAMPLE.ORG` : il ne demande pas de ticket et retombe sur NTLM, que le DC durci refuse (`Authentication failed because NTLM authentication has been disabled`). L'UPN fournit le realm explicitement : le poste obtient un TGT et s'authentifie en Kerberos.
+
+<Tabs>
+<TabItem label="PowerShell">
+
+```powershell
+$cred = Get-Credential        # saisir : administrateur@corp.example.org
+Add-Computer -DomainName corp.example.org `
+             -Credential $cred `
+             -Server dc-0.corp.example.org `
+             -Force -Restart
+```
+`-Server <FQDN du DC>` aide à résoudre le SPN `HOST`/`ldap` du contrôleur.
+
+</TabItem>
+<TabItem label="Interface graphique">
+
+1. *Paramètres → Système → À propos → Renommer ce PC (avancé)* (ou `sysdm.cpl`).
+2. *Modifier… → Membre d'un domaine* : saisir `corp.example.org`.
+3. À l'invite d'identifiants, saisir le compte **au format UPN** `administrateur@corp.example.org`.
+4. Redémarrer.
+
+</TabItem>
+</Tabs>
+
+### Vérifier
+
+```powershell
+(Get-CimInstance Win32_ComputerSystem).PartOfDomain   # True
+Test-ComputerSecureChannel                            # True  (canal machine en Kerberos)
+```
+
+### Dépannage
+
+| Symptôme | Cause | Correctif |
+|---|---|---|
+| `NTLM authentication has been disabled` au join | credential en NetBIOS (`CORP\...`) | ressaisir en **UPN** (`...@corp.example.org`) |
+| `The network path was not found` | DNS ne pointe pas le DC, ou SRV absents | corriger le DNS (prérequis 1-2), `Clear-DnsClientCache` |
+| Échec Kerberos horaire | écart d'horloge | synchroniser l'heure sur le DC (prérequis 3) |
+
+## Join hors-ligne (ODJ)
+
+Le join en ligne Kerberos ci-dessus couvre le cas général. L'ODJ (*offline domain join*) ne sert qu'au provisioning **sans accès réseau au domaine au moment du join**, ou en série sur une flotte. Le compte machine et son blob sont pré-créés, puis le blob est appliqué hors-ligne sur le poste : aucune authentification réseau à l'application, donc aucune négociation NTLM.
+
+:::tip[Préférez `SambaComputer` pour l'ODJ déclaratif]
+Pour pré-créer le compte et le blob **en YAML / GitOps**, utilisez [`SambaComputer`](/fr/reference/computer/) : l'agent crée le compte et dépose le blob dans un Secret (Kerberos, sans mot de passe admin, sans NTLM), que vous consommez au premier démarrage d'une VM via sysprep/cloud-init. C'est le chemin recommandé pour une flotte. La procédure manuelle ci-dessous reste utile pour un cas ponctuel ou hors CNDS.
+:::
+
+La pré-création manuelle se mène avec des identifiants d'administration **par le réseau** — jamais en entrant dans le pod du contrôleur.
+
+**1. Pré-créer le compte et le blob**, par l'un des deux outils :
+
+- Sous **Windows**, depuis un poste d'administration :
+  ```bat
+  djoin /provision /domain corp.example.org /machine POSTE01 /savefile C:\odj.bin
+  ```
+- Ou sous **Linux**, depuis une machine avec les outils clients Samba (`samba-common-bin`) et un ticket admin (`kinit <administrateur>`) :
+  ```bash
+  net offlinejoin provision domain=corp.example.org \
+      machine_name=POSTE01 savefile=/tmp/odj.bin --use-kerberos=required
+  ```
+
+**2. Appliquer le blob** sur le poste cible (fichier compatible `djoin`), puis redémarrer :
+```bat
+djoin /requestODJ /loadfile C:\odj.bin /windowspath C:\Windows /localos
+```
+Au démarrage, le poste monte son canal sécurisé en Kerberos (compte machine).

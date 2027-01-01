@@ -1,105 +1,103 @@
 ---
-title: "Modèle de sécurité"
+title: "Security model"
 ---
 
-Un contrôleur de domaine est un actif **Tier 0** : qui le contrôle peut lire la clé `krbtgt` et usurper n'importe quel compte. CNDS est conçu pour que l'opérateur, lui, **ne détienne aucun pouvoir de domaine**.
+A domain controller is a **Tier 0** asset: whoever controls it can read the `krbtgt` key and impersonate any account. CNDS is designed so that the operator itself **holds no domain power**.
 
-![Modèle de sécurité : l'opérateur gère le cycle de vie (pods, PVC, Services, certificats) mais ne peut ni exécuter dans un pod, ni lire un Secret, ni détenir d'identifiants AD ; son seul canal vers le DC est l'API de statut en lecture seule. Le pod contrôleur et les acteurs qui restent Tier 0.](/assets/security-model.svg)
+## What the operator can and cannot do
 
-## Ce que l'opérateur peut et ne peut pas faire
-
-| | L'opérateur |
+| | The operator |
 | --- | --- |
-| Droits à l'échelle du cluster | **Aucun.** Il n'agit que dans les namespaces listés dans `WATCH_NAMESPACES`, par RoleBinding. |
-| Exécuter une commande dans un pod (`pods/exec`) | **Jamais**, y compris dans les pods DC. |
-| Lire un Secret | **Jamais.** Il peut créer le Secret d'amorçage généré et supprimer ceux qu'il possède. |
-| Identifiants AD | **Aucun.** Il ne connaît ni le mot de passe Administrator, ni un compte de service. |
-| Canal vers un DC | L'API `/status` de l'agent du pod : HTTP en lecture seule, sans secret (phase, SID, version). |
-| Cycle de vie | Il crée, recrée et supprime pods, Services, volumes et certificats. |
+| Cluster-wide rights | **None.** It acts only in the namespaces listed in `WATCH_NAMESPACES`, via RoleBinding. |
+| Execute a command in a pod (`pods/exec`) | **Never**, including in DC pods. |
+| Read a Secret | **Never.** It can create the generated bootstrap Secret and delete those it owns. |
+| AD credentials | **None.** It knows neither the Administrator password nor a service account. |
+| Channel to a DC | The pod agent's `/status` API: read-only HTTP, no secret (phase, SID, version). |
+| Lifecycle | It creates, recreates and deletes pods, Services, volumes and certificates. |
 
-L'agent du pod DC, livré dans l'image de l'opérateur, fait l'amorçage du domaine et lance Samba. Il ne provisionne qu'une fois, sur un volume vide, et seulement sur consigne de l'opérateur.
+The DC pod agent, shipped in the operator image, bootstraps the domain and starts Samba. It provisions only once, on an empty volume, and only on the operator's instruction.
 
-## Ce qui reste Tier 0
+## What remains Tier 0
 
-Comme pour une VM AD et son hyperviseur, ces acteurs ont un accès complet au domaine. Il faut les traiter comme des admins du domaine :
+As with an AD VM and its hypervisor, these actors have full access to the domain. They must be treated as domain admins:
 
-- les administrateurs du cluster ;
-- quiconque peut créer un pod dans le namespace du DC, ou y lire ses Secrets ;
-- root sur les nœuds où tourne un DC, et l'administration du stockage (volumes, snapshots).
+- the cluster administrators;
+- anyone who can create a pod in the DC's namespace, or read its Secrets there;
+- root on the nodes where a DC runs, and the storage administration (volumes, snapshots).
 
-Recommandations :
+Recommendations:
 
-- un **namespace dédié** par domaine, où seuls l'opérateur et les admins du domaine ont des droits ;
-- des **nœuds dédiés** (`spec.scheduling`) si votre politique l'exige ;
-- les **journaux d'audit** de l'API server surveillés pour `pods/exec` et les lectures de Secrets dans ce namespace ;
-- un **mot de passe Administrator à changer** après la création du domaine, et le Secret d'amorçage à supprimer : il ne sert qu'à la première provision.
+- a **dedicated namespace** per domain, where only the operator and the domain admins have rights;
+- **dedicated nodes** (`spec.scheduling`) if your policy requires it;
+- the API server's **audit logs** monitored for `pods/exec` and Secret reads in that namespace;
+- an **Administrator password to change** after the domain is created, and the bootstrap Secret to delete: it is only used for the first provision.
 
-<a id="modes-de-gestion"></a>
+<a id="managed-vs-detached"></a>
 
-## Écriture dans l'annuaire : Managed contre Detached
+## Writing to the directory: Managed versus Detached
 
-Le mode de gestion décide qui écrit dans l'annuaire (voir [Modes de gestion](/modes-de-gestion/) pour la matrice complète). Côté sécurité, l'essentiel tient en une règle : en `Detached`, aucune ressource Kubernetes n'écrit dans l'annuaire ; en `Managed`, seul l'agent du pod contrôleur le fait, jamais l'opérateur.
+The management mode decides who writes to the directory (see [Management modes](/modes-de-gestion/) for the full matrix). On the security side, the essentials come down to one rule: in `Detached`, no Kubernetes resource writes to the directory; in `Managed`, only the controller pod's agent does, never the operator.
 
-On peut **détacher** un domaine géré (`Managed` → `Detached`), jamais l'inverse : une règle d'admission refuse `Detached` → `Managed`. Elle protège d'une modification accidentelle, ou d'un compte qui n'a que le droit de modifier la ressource. Elle ne protège pas d'un admin du namespace : en supprimant le domaine puis en le recréant en `Managed` sur un volume conservé (`Retain`), il retrouve la gestion. Ce n'est pas une faille, car un admin du namespace est Tier 0 de toute façon — mais réservez `update` et `delete` sur `sambadomains` aux admins du domaine.
+A managed domain can be **detached** (`Managed` → `Detached`), never the reverse: an admission rule refuses `Detached` → `Managed`. It protects against an accidental change, or an account that only has the right to modify the resource. It does not protect against a namespace admin: by deleting the domain then recreating it as `Managed` on a kept volume (`Retain`), they regain management. This is not a flaw, since a namespace admin is Tier 0 anyway — but reserve `update` and `delete` on `sambadomains` for the domain admins.
 
-## Mot de passe Administrator
+## Administrator password
 
-Le Secret (`adminPasswordSecretRef`, ou `<domaine>-admin` s'il est généré) **provisionne** le domaine (premier pod DC, les suivants ne le montent pas) et reste **requis** par plusieurs opérations qui s'authentifient en Administrator :
+The Secret (`adminPasswordSecretRef`, or `<domain>-admin` if generated) **provisions** the domain (first DC pod, the later ones do not mount it) and remains **required** by several operations that authenticate as Administrator:
 
-- la **sauvegarde** (`samba-tool domain backup online`) et la **restauration** ;
-- le **join** des membres (serveurs de fichiers, RADIUS, provider gMSA) en mode **Detached**, ou en Managed via l'annotation de secours `cnds.dev/join-with-admin`.
+- the **backup** (`samba-tool domain backup online`) and the **restore**;
+- the **join** of members (file servers, RADIUS, gMSA provider) in **Detached** mode, or in Managed via the recovery annotation `cnds.dev/join-with-admin`.
 
-En mode **Managed**, le join des serveurs de fichiers n'utilise pas Administrator mais un compte de join délégué à privilège minimal.
+In **Managed** mode, the file server join does not use Administrator but a least-privilege delegated join account.
 
-:::caution[Ne supprimez pas ce Secret à la légère]
-Tant que vous utilisez la **sauvegarde**, la **restauration** ou un domaine **Detached**, le Secret doit rester présent et **à jour**. Si vous changez le mot de passe Administrator dans l'annuaire (`samba-tool user setpassword`, RSAT), **mettez le Secret à jour en conséquence** : sinon backup et restore s'authentifieront avec une valeur périmée. L'opérateur ne **lit** jamais ce Secret et ne peut donc pas détecter la dérive.
+:::caution[Do not delete this Secret lightly]
+As long as you use the **backup**, the **restore** or a **Detached** domain, the Secret must stay present and **up to date**. If you change the Administrator password in the directory (`samba-tool user setpassword`, RSAT), **update the Secret accordingly**: otherwise backup and restore will authenticate with a stale value. The operator never **reads** this Secret and therefore cannot detect the drift.
 :::
 
-Avec `reclaimPolicy: Retain`, conservez aussi ce mot de passe hors du cluster : c'est lui qui donne accès au volume conservé.
+With `reclaimPolicy: Retain`, also keep this password outside the cluster: it is what grants access to the kept volume.
 
-## Pod Security Admission et OpenShift
+## Pod Security Admission and OpenShift
 
-Les pods d'infrastructure de CNDS n'utilisent **aucun conteneur privilégié**, **aucun namespace hôte** (`hostNetwork`, `hostPID`, `hostIPC`) et **aucun volume de type `hostPath`**. En revanche, Samba a besoin de tourner en **root** dans son conteneur avec un jeu **restreint et explicite** de capabilities Linux — `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`, `NET_BIND_SERVICE`, `KILL` — pour gérer la propriété des fichiers et l'impersonation SMB. Toutes les autres capabilities sont systématiquement retirées (`drop: ALL`), `allowPrivilegeEscalation` est à `false` et le profil seccomp est `RuntimeDefault`.
+CNDS infrastructure pods use **no privileged container**, **no host namespace** (`hostNetwork`, `hostPID`, `hostIPC`) and **no `hostPath` volume**. Samba does, however, need to run as **root** inside its container with a **small, explicit** set of Linux capabilities — `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`, `NET_BIND_SERVICE`, `KILL` — to manage file ownership and SMB impersonation. Every other capability is dropped (`drop: ALL`), `allowPrivilegeEscalation` is `false`, and the seccomp profile is `RuntimeDefault`.
 
-| Composant | Utilisateur | Capabilities ajoutées | Niveau requis |
+| Component | User | Added capabilities | Required level |
 | --- | --- | --- | --- |
-| Opérateur, et les satellites (passerelle de fédération, serveur RADIUS, serveur/miroir de mise à jour, révocation, sauvegarde) | non-root | aucune (`drop: ALL`) | `restricted` |
-| Contrôleur de domaine, serveur de fichiers, conteneurs de **join** | root | les 7 ci-dessus | `privileged` |
+| Operator, and satellites (federation gateway, RADIUS server, update server/mirror, revocation, backup) | non-root | none (`drop: ALL`) | `restricted` |
+| Domain controller, file server, **join** containers | root | the 7 above | `privileged` |
 
 ### Pod Security Admission (Kubernetes)
 
-Les pods DC/serveur de fichiers/join ajoutant des capabilities au-delà de `NET_BIND_SERVICE`, ils ne satisfont **ni `baseline` ni `restricted`** : leur namespace doit être au niveau PSA **`privileged`** (ce qui signifie « PSA ne restreint pas ce namespace », et **non** un conteneur privilégié). Le chart pose ces labels sur les namespaces qu'il crée (`createNamespaces`) :
+Because the DC/file-server/join pods add capabilities beyond `NET_BIND_SERVICE`, they satisfy **neither `baseline` nor `restricted`**: their namespace must be at the **`privileged`** PSA level (meaning "PSA does not restrict this namespace" — **not** a privileged container). The chart sets these labels on the namespaces it creates (`createNamespaces`):
 
 ```yaml
 podSecurity:
-  enforce: privileged   # minimum qui laisse démarrer le DC
-  warn: baseline        # l'API server journalise ce qui dépasse
+  enforce: privileged   # the minimum that lets the DC start
+  warn: baseline        # the API server logs what exceeds it
   audit: baseline
 ```
 
-Le namespace de l'opérateur, lui, peut rester `restricted`. Pour un namespace de domaine que vous créez vous-même (hors `createNamespaces`), posez-y le label : `kubectl label ns <domaine> pod-security.kubernetes.io/enforce=privileged`.
+The operator's own namespace can stay `restricted`. For a domain namespace you create yourself (outside `createNamespaces`), label it: `kubectl label ns <domain> pod-security.kubernetes.io/enforce=privileged`.
 
 ### OpenShift (SecurityContextConstraints)
 
-Sur OpenShift, la SCC `restricted-v2` par défaut refuse les pods DC (root + capabilities). Activez l'intégration pour que le chart installe une SCC dédiée — mêmes capabilities, `RunAsAny`, sans conteneur privilégié ni namespace hôte — liée aux ServiceAccounts des namespaces de domaine :
+On OpenShift, the default `restricted-v2` SCC rejects the DC pods (root + capabilities). Enable the integration so the chart installs a dedicated SCC — same capabilities, `RunAsAny`, no privileged container or host namespace — bound to the domain namespaces' ServiceAccounts:
 
 ```yaml
 openshift:
   enabled: true
 ```
 
-Les ServiceAccounts des pods DC/serveur de fichiers/join sont créés par domaine au runtime (noms dynamiques), aussi la SCC est-elle accordée au **groupe de ServiceAccounts** de chaque namespace de `createNamespaces` — réservez donc ces namespaces aux charges CNDS.
+The DC/file-server/join ServiceAccounts are created per domain at runtime (dynamic names), so the SCC is granted to each `createNamespaces` namespace's **ServiceAccount group** — keep those namespaces dedicated to CNDS workloads.
 
-## Limitations connues
+## Known limitations
 
-### Secret admin planté avant la première provision
+### Admin Secret planted before the first provision
 
-Quand le mot de passe est généré (pas d'`adminPasswordSecretRef`), l'opérateur crée `<domaine>-admin` avec `create`. Comme il ne lit jamais les Secrets, il ne peut pas vérifier qu'un Secret `<domaine>-admin` déjà présent est bien le sien : sur `AlreadyExists`, il le réutilise. Un principal disposant de `secrets:create` (même sans `secrets:get`) dans le namespace du domaine, avant la toute première provision, peut donc y planter un mot de passe Administrator qu'il connaît.
+When the password is generated (no `adminPasswordSecretRef`), the operator creates `<domain>-admin` with `create`. Because it never reads Secrets, it cannot verify that an already-present `<domain>-admin` Secret is really its own: on `AlreadyExists`, it reuses it. A principal that has `secrets:create` (even without `secrets:get`) in the domain namespace, before the very first provision, can therefore plant an Administrator password it knows.
 
-La parade relève du RBAC : **réservez `secrets:create` dans le namespace du domaine à l'opérateur et aux admins du domaine**, et surveillez les créations de Secrets dans les journaux d'audit. Dans le modèle « namespace dédié », quiconque peut créer un objet dans le namespace d'un DC est déjà Tier 0 (voir [Ce qui reste Tier 0](#ce-qui-reste-tier-0)).
+The countermeasure is at the RBAC level: **reserve `secrets:create` in the domain namespace for the operator and the domain admins**, and monitor Secret creations in the audit logs. In the "dedicated namespace" model, anyone who can create an object in a DC's namespace is already Tier 0 (see [What remains Tier 0](#what-remains-tier-0)).
 
-### API de statut de l'agent sur `:9100`
+### Agent status API on `:9100`
 
-Chaque agent de DC sert une API HTTP non authentifiée sur `:9100`, que l'opérateur interroge. Elle est en **lecture seule** : un `GET` de statut renvoie la phase, les erreurs, le SID du domaine et l'état de réplication/FSMO. Aucun ordre n'y transite. Un pod voisin dans le namespace du domaine peut donc lire ces informations — divulgation, pas de prise de contrôle.
+Each DC agent serves an unauthenticated HTTP API on `:9100`, which the operator queries. It is **read-only**: a status `GET` returns the phase, the errors, the domain SID and the replication/FSMO state. No command transits through it. A neighboring pod in the domain namespace can therefore read this information — disclosure, no takeover.
 
-Pour un modèle multi-tenant où cette divulgation pose problème, placez l'opérateur et les agents en mTLS avec la CA du domaine. Une NetworkPolicy sur `:9100` est déconseillée sur les pods DC : dès qu'une politique sélectionne un pod, tout port non listé est refusé, et il faut énumérer tous les ports AD, plage RPC dynamique comprise ; un oubli casse le domaine.
+For a multi-tenant model where this disclosure is a problem, put the operator and the agents in mTLS with the domain CA. A NetworkPolicy on `:9100` is discouraged on DC pods: as soon as a policy selects a pod, every unlisted port is refused, and you would have to enumerate all the AD ports, including the dynamic RPC range; one omission breaks the domain.

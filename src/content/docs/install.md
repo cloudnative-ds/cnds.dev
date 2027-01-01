@@ -1,8 +1,8 @@
 ---
-title: "Installation (chart Helm)"
+title: "Installation (Helm chart)"
 ---
 
-L'opérateur s'installe avec le chart `charts/cnds`.
+The operator is installed with the `charts/cnds` chart.
 
 ```bash
 helm upgrade --install cnds charts/cnds \
@@ -15,93 +15,93 @@ helm upgrade --install cnds charts/cnds \
   --set watchNamespaces='{ad}' --set createNamespaces='{ad}'
 ```
 
-## Valeurs
+## Values
 
-| Valeur | Défaut | Description |
+| Value | Default | Description |
 | --- | --- | --- |
-| `image.operator` | — | Image de l'opérateur. Elle **porte aussi l'agent** injecté dans chaque pod DC et serveur de fichiers. Épingler par digest. |
-| `image.dc` | — | Image du contrôleur de domaine (Samba DC). Par digest. |
-| `image.fileServer` | — | Image du serveur de fichiers (Samba membre). Par digest. |
-| `image.radius` | — | Image du serveur RADIUS ([`SambaRadius`](/reference/radius/)). Par digest. |
-| `image.ldapProxy` | — | Image de la passerelle de fédération ([`SambaFederation` `spec.gateway`](/reference/federation/)). Par digest. |
-| `image.updateServer` | — | Image du serveur de mise à jour Windows (MS-WUSP, [`UpdateServer`](/reference/updateserver/)). Par digest. |
-| `image.updateMirror` | — | Image du miroir amont (MS-WSUSSS, zone Internet, [`UpdateMirror`](/reference/updatemirror/)). Par digest. |
-| `image.pullPolicy` | `IfNotPresent` | Politique de tirage. |
-| `watchNamespaces` | `[]` **(obligatoire)** | Namespaces gérés par l'opérateur. Il n'a **aucun droit à l'échelle du cluster** ; le chart crée dans chacun un RoleBinding vers son ClusterRole. Le chart refuse une liste vide. |
-| `createNamespaces` | `[]` | Sous-ensemble de `watchNamespaces` que le chart crée lui-même. |
-| `directoryResync` | `60s` | Période de reconvergence des objets d'annuaire (domaines `Managed`). |
-| `clusterDNS` | `""` | DNS relayé par défaut par les DC (vide = premier nameserver du pod opérateur). |
-| `replicaCount` | `1` | Réplicas de l'opérateur (un seul actif, élection de leader). |
-| `resources` | 10m/64Mi … 500m/256Mi | Ressources du conteneur opérateur. |
-| `affinity`, `nodeSelector`, `tolerations` | `{}` / `{}` / `[]` | Placement du pod opérateur. |
-| `leaderElection` | `true` | Élection de leader. |
-| `podDefaults.<type>` | dc/fileServer/ces/radius avec `requests == limits` | Defaults de ressources et d'ordonnancement **par type de pod géré**. |
+| `image.operator` | — | Operator image. It **also carries the agent** injected into every DC and file server pod. Pin by digest. |
+| `image.dc` | — | Domain controller image (Samba DC). By digest. |
+| `image.fileServer` | — | File server image (Samba member). By digest. |
+| `image.radius` | — | RADIUS server image ([`SambaRadius`](/reference/radius/)). By digest. |
+| `image.ldapProxy` | — | Federation gateway image ([`SambaFederation` `spec.gateway`](/reference/federation/)). By digest. |
+| `image.updateServer` | — | Windows update server image (MS-WUSP, [`UpdateServer`](/reference/updateserver/)). By digest. |
+| `image.updateMirror` | — | Upstream mirror image (MS-WSUSSS, Internet zone, [`UpdateMirror`](/reference/updatemirror/)). By digest. |
+| `image.pullPolicy` | `IfNotPresent` | Pull policy. |
+| `watchNamespaces` | `[]` **(required)** | Namespaces managed by the operator. It has **no cluster-wide rights**; the chart creates in each one a RoleBinding to its ClusterRole. The chart refuses an empty list. |
+| `createNamespaces` | `[]` | Subset of `watchNamespaces` that the chart creates itself. |
+| `directoryResync` | `60s` | Reconvergence period for directory objects (`Managed` domains). |
+| `clusterDNS` | `""` | DNS relayed by default by the DCs (empty = the operator pod's first nameserver). |
+| `replicaCount` | `1` | Operator replicas (only one active, leader election). |
+| `resources` | 10m/64Mi … 500m/256Mi | Operator container resources. |
+| `affinity`, `nodeSelector`, `tolerations` | `{}` / `{}` / `[]` | Operator pod placement. |
+| `leaderElection` | `true` | Leader election. |
+| `podDefaults.<type>` | dc/fileServer/ces/radius with `requests == limits` | Resource and scheduling defaults **per managed pod type**. |
 
-### Ressources et QoS des pods gérés (`podDefaults`)
+### Resources and QoS of managed pods (`podDefaults`)
 
-L'opérateur applique des **defaults par type** (`dc`, `fileServer`, `ces`, `radius`, `gmsa`,
-`federation`, `rodc`) **sous** le `spec` de chaque CR : un `SambaDomain.spec` / `SambaFileServer.spec`
-surcharge toujours. Précédence : **champ CR > default Helm du type > non défini**. Le chart rend ces
-valeurs dans un ConfigMap monté dans l'opérateur.
+The operator applies **per-type defaults** (`dc`, `fileServer`, `ces`, `radius`, `gmsa`,
+`federation`, `rodc`) **under** the `spec` of each CR: a `SambaDomain.spec` / `SambaFileServer.spec`
+always overrides. Precedence: **CR field > type Helm default > unset**. The chart renders these
+values into a ConfigMap mounted in the operator.
 
-- Les defaults livrent `requests == limits` : les pods managés sont en QoS **Guaranteed**, tous conteneurs compris (init et sidecar `chrony`).
-- Une CR qui pose ses propres `resources` **remplace** le default en bloc, sans fusion par nom — une limite ne passe donc jamais sous sa requête. La QoS résultante dépend alors des valeurs de la CR.
-- `runtimeClassName` (pour **Kata**) et `priorityClassName` se définissent de même, par type (Helm) ou par CR (`spec.scheduling.runtimeClassName`, `spec.scheduling.priorityClassName`).
-- `podDefaults: {}` désactive tous les defaults : les pods repassent en **BestEffort**, sauf ce que les CR définissent.
+- The defaults deliver `requests == limits`: managed pods are in **Guaranteed** QoS, all containers included (init and the `chrony` sidecar).
+- A CR that sets its own `resources` **replaces** the default wholesale, with no per-name merge — so a limit never falls below its request. The resulting QoS then depends on the CR's values.
+- `runtimeClassName` (for **Kata**) and `priorityClassName` are set the same way, per type (Helm) or per CR (`spec.scheduling.runtimeClassName`, `spec.scheduling.priorityClassName`).
+- `podDefaults: {}` disables all defaults: the pods fall back to **BestEffort**, except what the CRs define.
 
-## Ce que le chart installe
+## What the chart installs
 
-- Les **21 CRD** (`crds/`) : `SambaDomain`, `SambaDomainRO`, `SambaOrganizationalUnit`, `SambaUser`, `SambaGroup`, `SambaDNSRecord`, `SambaFileServer`, `SambaDomainBackup`, `SambaDomainRestore`, `SambaGroupPolicy`, `SambaTrustedCA`, `SambaCertEnrollment`, `SambaCertRevocation`, `SambaPasswordPolicy`, `SambaRadius`, `SambaGMSA`, `SambaServiceAccount`, `SambaFederation`, et le trio mises à jour Windows `UpdateMirror`/`UpdateServer`/`UpdateApproval`.
-- Un **ClusterRole** pour l'opérateur, lié **uniquement par RoleBinding** dans chaque `watchNamespaces` (jamais de ClusterRoleBinding).
-- Le **ClusterRole `cnds-dc-directory-role`** : l'opérateur ne le détient pas, il peut seulement le lier (verbe `bind` restreint) au compte de service d'un DC `Managed`.
-- Le **ServiceAccount**, le **Role/RoleBinding d'élection de leader** (namespace de l'opérateur), et le **Deployment**.
+- The **21 CRDs** (`crds/`): `SambaDomain`, `SambaDomainRO`, `SambaOrganizationalUnit`, `SambaUser`, `SambaGroup`, `SambaDNSRecord`, `SambaFileServer`, `SambaDomainBackup`, `SambaDomainRestore`, `SambaGroupPolicy`, `SambaTrustedCA`, `SambaCertEnrollment`, `SambaCertRevocation`, `SambaPasswordPolicy`, `SambaRadius`, `SambaGMSA`, `SambaServiceAccount`, `SambaFederation`, and the Windows updates trio `UpdateMirror`/`UpdateServer`/`UpdateApproval`.
+- A **ClusterRole** for the operator, bound **only by RoleBinding** in each `watchNamespaces` (never a ClusterRoleBinding).
+- The **ClusterRole `cnds-dc-directory-role`**: the operator does not hold it, it can only bind it (restricted `bind` verb) to the service account of a `Managed` DC.
+- The **ServiceAccount**, the **leader-election Role/RoleBinding** (operator namespace), and the **Deployment**.
 
-Les CRD du dossier `crds/` ne sont pas supprimées par `helm uninstall` (comportement Helm) : elles sont additives.
+The CRDs in the `crds/` folder are not deleted by `helm uninstall` (Helm behavior): they are additive.
 
-L'opérateur ne voit et n'agit que dans les namespaces de `watchNamespaces`. Pour en ajouter un, incluez-le dans la valeur et réappliquez le chart. Voir le [modèle de sécurité](/security/).
+The operator only sees and acts within the namespaces of `watchNamespaces`. To add one, include it in the value and reapply the chart. See the [security model](/security/).
 
-## Stockage
+## Storage
 
-Aucun volume RWX : les bases de Samba reposent sur des verrous `fcntl`/`mmap`, déconseillés sur un système de fichiers réseau. Tous les volumes sont **bloc `ReadWriteOnce`**.
+No RWX volume: Samba's databases rely on `fcntl`/`mmap` locks, discouraged on a network file system. All volumes are **block `ReadWriteOnce`**.
 
-| Volume | Classe | Taille | Politique |
+| Volume | Class | Size | Policy |
 | --- | --- | --- | --- |
-| DC (`SambaDomain`) | `spec.storage.storageClassName` (défaut cluster) | `spec.storage.size` (2Gi) | `spec.storage.reclaimPolicy` (`Retain`) |
-| Partage (`SambaFileServer`) | `shares[].storage.storageClassName` (défaut cluster) | `shares[].storage.size` (2Gi) | conservé à la suppression du serveur |
-| État du serveur de fichiers | défaut cluster | 1Gi | supprimé avec le serveur |
-| Archive (`SambaDomainBackup`) | `spec.storage.storageClassName` (défaut cluster) | `spec.storage.size` (2Gi) | selon le propriétaire |
+| DC (`SambaDomain`) | `spec.storage.storageClassName` (cluster default) | `spec.storage.size` (2Gi) | `spec.storage.reclaimPolicy` (`Retain`) |
+| Share (`SambaFileServer`) | `shares[].storage.storageClassName` (cluster default) | `shares[].storage.size` (2Gi) | kept when the server is deleted |
+| File server state | cluster default | 1Gi | deleted with the server |
+| Archive (`SambaDomainBackup`) | `spec.storage.storageClassName` (cluster default) | `spec.storage.size` (2Gi) | per the owner |
 
-Quand aucune classe n'est précisée, le volume du DC, les volumes de partage, le volume d'état du serveur de fichiers et l'archive de sauvegarde sont provisionnés sur la StorageClass par défaut du cluster.
+When no class is specified, the DC volume, the share volumes, the file server state volume and the backup archive are provisioned on the cluster's default StorageClass.
 
-## Désinstallation (ordre à respecter)
+## Uninstallation (order to follow)
 
-Les ressources CNDS portent des **finalizers** que seul l'opérateur (ou l'agent d'un DC) sait retirer, après avoir nettoyé l'objet AD correspondant. **Il faut donc supprimer les CR avant de retirer l'opérateur**, sinon la suppression des namespaces se bloque (le finalizer ne peut plus être retiré).
+CNDS resources carry **finalizers** that only the operator (or a DC's agent) knows how to remove, after cleaning up the corresponding AD object. **You must therefore delete the CRs before removing the operator**, otherwise namespace deletion stalls (the finalizer can no longer be removed).
 
-Ordre propre, l'opérateur encore en place :
+Clean order, with the operator still in place:
 
 ```bash
-# 1. Supprimer les ressources samba (les SambaDomain en dernier : ils démotent/retirent leurs DC)
+# 1. Delete the samba resources (SambaDomains last: they demote/remove their DCs)
 kubectl -n <ns> delete \
   sambafederations,sambaserviceaccounts,sambacertenrollments,sambaradiuses,sambagmsas,\
   sambafileservers,sambadomainrestores,sambadomainbackups,sambagrouppolicies,sambatrustedcas,\
   sambausers,sambagroups,sambaorganizationalunits,sambadnsrecords --all --wait
-kubectl -n <ns> delete sambadomains --all --wait   # attendre la fin du teardown des DC
+kubectl -n <ns> delete sambadomains --all --wait   # wait for the DC teardown to finish
 
-# 2. Puis seulement retirer l'opérateur
+# 2. Only then remove the operator
 helm uninstall cnds -n cnds-system
 ```
 
-Le [cycle de vie & mises à niveau](/lifecycle/#demontage-teardown) détaille le démontage complet et son garde-fou, qui refuse de retirer l'opérateur tant qu'un domaine serait détruit en silence.
+The [lifecycle & upgrades](/lifecycle/#teardown) page details the full teardown and its safeguard, which refuses to remove the operator as long as a domain would be destroyed silently.
 
-### Débloquer un namespace coincé (secours)
+### Unblock a stuck namespace (recovery)
 
-Si un namespace reste en `Terminating` parce qu'un CR samba garde un finalizer alors que l'opérateur/les DC ne sont plus là (par ex. `helm uninstall` lancé trop tôt), retirer les finalizers CNDS **avec tes droits cluster-admin**, objet par objet :
+If a namespace stays in `Terminating` because a samba CR keeps a finalizer while the operator/DCs are gone (e.g. `helm uninstall` run too early), remove the CNDS finalizers **with your cluster-admin credentials**, object by object:
 
 ```bash
 kubectl -n <ns> patch <kind>/<name> --type=merge -p '{"metadata":{"finalizers":[]}}'
 ```
 
-Pour une passe unique sur tous les namespaces surveillés — **tant que la RBAC de l'opérateur est encore installée** — lance le subcommand `/manager strip-finalizers` via l'image de l'opérateur et son ServiceAccount (`cnds-controller-manager`, déjà autorisé à patcher les ressources `cnds.dev` dans les namespaces surveillés) :
+For a single pass over all watched namespaces — **while the operator's RBAC is still installed** — run the `/manager strip-finalizers` subcommand from the operator image under its ServiceAccount (`cnds-controller-manager`, already allowed to patch `cnds.dev` resources in the watched namespaces):
 
 ```bash
 kubectl apply -n cnds-system -f - <<'YAML'
@@ -121,6 +121,6 @@ spec:
 YAML
 ```
 
-Si `helm uninstall` a déjà retiré le ServiceAccount et ses RoleBindings, cette forme n'a plus les droits — utilise la forme objet-par-objet ci-dessus.
+If `helm uninstall` has already removed the ServiceAccount and its RoleBindings, this form no longer has the rights — use the object-by-object form above.
 
-Ce retrait ne supprime pas l'objet AD (il n'y a plus d'agent pour le faire) — mais à la désinstallation les DC et leurs volumes partent de toute façon, donc l'annuaire est détruit en entier : rien n'est orphelin.
+This removal does not delete the AD object (there is no longer an agent to do it) — but at uninstall the DCs and their volumes leave anyway, so the directory is destroyed in full: nothing is orphaned.

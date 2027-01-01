@@ -2,11 +2,11 @@
 title: "SambaDomain"
 ---
 
-`SambaDomain` (`cnds.dev/v1alpha1`, nom court `sd`) décrit un domaine Active Directory et ses contrôleurs de domaine (DC). Un ou plusieurs DC se déclarent via `spec.dcs[]`.
+`SambaDomain` (`cnds.dev/v1alpha1`, short name `sd`) describes an Active Directory domain and its domain controllers (DCs). One or more DCs are declared through `spec.dcs[]`.
 
-Les opérations de cycle de vie — mise à niveau de l'image Samba, montée de niveau fonctionnel, ajout ou retrait de DC, changement de profil de sécurité, démontage — sont décrites dans [Cycle de vie & mises à niveau](/lifecycle/).
+Lifecycle operations — upgrading the Samba image, raising the functional level, adding or removing a DC, changing the security profile, teardown — are described in [Lifecycle & upgrades](/lifecycle/).
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -33,69 +33,69 @@ spec:
           lbipam.cilium.io/ips: 192.168.0.210
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `realm` | requis | Realm en majuscules (`CORP.EXAMPLE.ORG`). La zone DNS AD est le realm en minuscules. **Immuable.** |
-| `netbiosName` | requis | Nom NetBIOS du domaine, 15 caractères au plus, majuscules. **Immuable.** |
-| `management` | `Detached` | `Detached` : l'opérateur ne gère que le cycle de vie des DC et n'écrit jamais dans l'annuaire. `Managed` : utilisateurs, groupes, OU et enregistrements DNS se déclarent en ressources Kubernetes. Transition possible **seulement** de `Managed` vers `Detached`. Voir [Modèle de sécurité](/security/#modes-de-gestion). |
-| `hibernation` | `false` | **Tout-ou-rien** : `true` hiberne le domaine entier — l'opérateur supprime les pods de **tous** les DC et conserve leurs PVC, Services et certificats ; `status.health` passe `Hibernated` et le domaine passe `Ready=False`/`Hibernated`. Retirer le champ réveille les DC depuis leurs volumes, sans reprovision ni rejoin. Ne cascade pas vers les composants membres. Voir [Hibernation](/lifecycle/#hibernation). |
-| `dcs[]` | un DC nommé `dc` | Jeux de DC (`DCSet`). Chaque entrée : `name` (label DNS, ≤13 car.), `count` (défaut 1), `roles[]` (épinglage FSMO, jeu `count==1` uniquement), `readOnly` (fait du jeu un **RODC dans ce domaine** — distinct de la ressource [`SambaDomainRO`](/reference/rodc/) qui est un RODC *edge* d'un domaine externe), `placement`, `resources`, `storage` propres au jeu. Vide = un seul DC nommé `dc`. **7 DC maximum** tous jeux confondus. Voir [Plusieurs DC](#plusieurs-dc-multi-dc) et [Cycle de vie](/lifecycle/#ajouter-des-controleurs-de-domaine-scale-up). |
-| `restore` | — | Restaure le domaine depuis une sauvegarde à la provision (`backupRef`, `fromPVC` ou `fromS3`). Voir [SambaDomainBackup](/reference/backup/). |
-| `joinExisting` | — | Reprise *lift-and-shift* d'un AD Windows existant : au lieu de provisionner un nouveau domaine, les DC **joignent** la forêt Windows puis en reprennent les rôles (FSMO). Voir [Migration](/migration/). |
-| `pkinit.enabled` | `false` | Active le login par certificat (PKINIT). Voir [Login par certificat](/reference/pkinit/). |
-| `image` | image par défaut de l'opérateur | Image du DC, référencée par digest. Elle doit seulement fournir Samba (`samba-dc`, `ldb-tools`) : l'agent est injecté. |
-| `storage.storageClassName` | classe par défaut | Classe bloc `ReadWriteOnce`. Pas de RWX : les bases de Samba ne le supportent pas. |
-| `storage.size` | `2Gi` | Taille du volume de chaque DC. |
-| `storage.reclaimPolicy` | `Retain` | `Retain` garde le volume et le Secret administrateur généré à la suppression ; `Delete` les supprime. |
-| `storage.annotations` | — | Annotations posées sur la PVC de chaque DC (p. ex. sélection d'un pool de stockage par le provisionneur). |
-| `adminPasswordSecretRef` | généré | `{name, key}` du mot de passe Administrator, utilisé **une seule fois** à la provision. Absent : l'opérateur crée `<nom>-admin` (clé `password`) sans pouvoir le relire. Voir [Modèle de sécurité](/security/). |
-| `tls.issuerRef` | requis | `{name, kind: Issuer\|ClusterIssuer, group}` de l'émetteur cert-manager des certificats LDAPS. |
-| `dns.forwarders` | DNS du cluster | Serveurs qui reçoivent les requêtes hors zone AD. |
-| `dns.backend` | `internal` | Serveur DNS du DC : `internal` (DNS intégré de Samba) ou `bind9` (BIND9 + module DLZ Samba). `internal` n'a qu'un forwarder **global** ; `bind9` ajoute le **forward conditionnel par zone** (`dns.conditionalForwarders`), nécessaire pour résoudre une autre forêt AD (les enregistrements `_msdcs` d'un domaine approuvé) **sans boucle de forward**. Passer à `bind9` lance `samba_upgradedns --dns-backend=BIND9_DLZ` et sert la zone AD depuis `named` ; l'image DC doit embarquer `named` et le module DLZ (`samba-dc:bind9dlz` ou plus récent). |
-| `dns.conditionalForwarders[]` | — | `{zone, servers[]}` : chaque entrée résout une zone précise (la forêt approuvée et ses DC) via ses propres serveurs, laissant les autres requêtes au forwarder global — donc **pas de boucle**. Exige `dns.backend: bind9`. Requis pour un [`SambaTrust`](/reference/trust/). |
-| `network.dcAddressing` | `LoadBalancer` | `LoadBalancer` ou `ClusterIP`. Le DC enregistre l'adresse de son Service dans la zone AD. |
-| `network.dcService` | — | `annotations`, `labels`, `loadBalancerClass` appliqués au Service de chaque DC. Voir [DNS du domaine](/dns/#fixer-lip-du-dc). |
-| `network.dcServiceOverrides[]` | — | `{ordinal, annotations, labels}` pour le Service d'un DC précis, par exemple pour fixer son IP. |
-| `functionalLevel` | défaut samba-tool (2008_R2) | Niveau fonctionnel AD du domaine : `2008_R2`, `2012`, `2012_R2` ou `2016`. À la création, l'opérateur provisionne au niveau le plus proche que `samba-tool domain provision` accepte (2008_R2 ou 2016) puis, si la cible est plus haute, **monte** le domaine vivant (schemaupgrade + functionalprep + level raise sur le maître de schéma) une fois que **tous les DC** annoncent la cible. **Montable uniquement** : AD ne sait pas abaisser un niveau, une valeur inférieure est rejetée. La montée est **irréversible** et met en pause les actions destructrices (éviction, scale-down) le temps du rolling (condition `RaisingFunctionalLevel`). `status.functionalLevel` donne le niveau courant. |
-| `security.profile` | `Hardened` | `Hardened` ou `Compatible`. Voir ci-dessous. |
-| `security.overrides` | — | Paramètres `smb.conf` `[global]` explicites, appliqués par-dessus le profil. |
-| `security.kerberos` | défauts Samba | Politique de **durée de vie des tickets Kerberos** du KDC (volet « ticket » de la default domain policy, à côté de `passwordPolicy`). Champs en **heures** : `ticketLifetimeHours` (TGT, défaut Samba 10 h), `serviceTicketLifetimeHours`, `renewalLifetimeHours` (défaut 24 h). Un champ absent/0 laisse le défaut Samba. Écrits en `smb.conf` (`kdc:user/service ticket lifetime`, `kdc:renewal lifetime`). *Note : une GPO Kerberos Policy sur le domaine écraserait ces valeurs — l'opérateur n'en pose aucune.* |
-| `scheduling` | — | `nodeSelector`, `affinity`, `tolerations`, `priorityClassName` et **`runtimeClassName`** du pod DC. `runtimeClassName` sélectionne le runtime de conteneur — p. ex. une RuntimeClass **Kata** pour une isolation niveau VM du DC. Un défaut par type de pod est aussi posable côté opérateur via `podDefaults.<type>.runtimeClassName` ([install](/install/)) ; la valeur de la CR l'emporte. |
-| `resources` | — | Requêtes et limites du conteneur DC. |
+| `realm` | required | Realm in uppercase (`CORP.EXAMPLE.ORG`). The AD DNS zone is the realm in lowercase. **Immutable.** |
+| `netbiosName` | required | Domain NetBIOS name, 15 characters at most, uppercase. **Immutable.** |
+| `management` | `Detached` | `Detached`: the operator only manages the DC lifecycle and never writes to the directory. `Managed`: users, groups, OUs and DNS records are declared as Kubernetes resources. Transition is possible **only** from `Managed` to `Detached`. See [Security model](/security/#managed-vs-detached). |
+| `hibernation` | `false` | **All-or-nothing**: `true` hibernates the whole domain — the operator deletes the pods of **all** DCs and keeps their PVCs, Services and certificates; the domain goes `Ready=False`/`Hibernated`. Dropping the field wakes the DCs from their volumes, with no reprovision or rejoin. Does not cascade to member components. See [Hibernation](/lifecycle/#hibernation). |
+| `dcs[]` | one DC named `dc` | DC sets (`DCSet`). Each entry: `name` (DNS label, ≤13 chars), `count` (default 1), `roles[]` (FSMO pinning, `count==1` sets only), `readOnly` (makes the set a **RODC within this domain** — distinct from the [`SambaDomainRO`](/reference/rodc/) resource, an *edge* RODC of an external domain), `placement`, `resources`, `storage` of the set. Empty = a single DC named `dc`. **7 DCs maximum** across all sets. See [Multiple DCs](#multiple-dcs-multi-dc) and [Lifecycle](/lifecycle/#add-domain-controllers-scale-up). |
+| `restore` | — | Restores the domain from a backup at provision time (`backupRef`, `fromPVC` or `fromS3`). See [SambaDomainBackup](/reference/backup/). |
+| `joinExisting` | — | *Lift-and-shift* takeover of an existing Windows AD: instead of provisioning a new domain, the DCs **join** the Windows forest and then take over its roles (FSMO). See [Migration](/migration/). |
+| `pkinit.enabled` | `false` | Enables certificate login (PKINIT). See [Certificate login](/reference/pkinit/). |
+| `image` | operator default image | DC image, referenced by digest. It only needs to provide Samba (`samba-dc`, `ldb-tools`): the agent is injected. |
+| `storage.storageClassName` | default class | `ReadWriteOnce` block class. No RWX: Samba's databases do not support it. |
+| `storage.size` | `2Gi` | Volume size of each DC. |
+| `storage.reclaimPolicy` | `Retain` | `Retain` keeps the volume and the generated administrator Secret on deletion; `Delete` removes them. |
+| `storage.annotations` | — | Annotations set on each DC's PVC (e.g. to select a storage pool at the provisioner). |
+| `adminPasswordSecretRef` | generated | `{name, key}` of the Administrator password, used **only once** at provision time. Absent: the operator creates `<name>-admin` (key `password`) without being able to read it back. See [Security model](/security/). |
+| `tls.issuerRef` | required | `{name, kind: Issuer\|ClusterIssuer, group}` of the cert-manager issuer for the LDAPS certificates. |
+| `dns.forwarders` | cluster DNS | Servers that receive queries outside the AD zone. |
+| `dns.backend` | `internal` | The DC's DNS server: `internal` (Samba's built-in DNS) or `bind9` (BIND9 with the Samba DLZ module). `internal` has only a **global** forwarder; `bind9` adds **per-zone conditional forwarding** (`dns.conditionalForwarders`), required to resolve another AD forest (a trusted domain's `_msdcs` records) **without a forwarding loop**. Switching to `bind9` runs `samba_upgradedns --dns-backend=BIND9_DLZ` and serves the AD zone from `named`; the DC image must carry `named` and the DLZ module (`samba-dc:bind9dlz` or newer). |
+| `dns.conditionalForwarders[]` | — | `{zone, servers[]}`: each entry resolves a specific zone (the trusted forest and its DCs) through its own servers, leaving every other query to the global forwarder — so **no loop**. Requires `dns.backend: bind9`. Required by a [`SambaTrust`](/reference/trust/). |
+| `network.dcAddressing` | `LoadBalancer` | `LoadBalancer` or `ClusterIP`. The DC registers its Service address in the AD zone. |
+| `network.dcService` | — | `annotations`, `labels`, `loadBalancerClass` applied to each DC's Service. See [Domain DNS](/dns/#pin-the-dc-ip). |
+| `network.dcServiceOverrides[]` | — | `{ordinal, annotations, labels}` for a specific DC's Service, for example to pin its IP. |
+| `functionalLevel` | samba-tool default (2008_R2) | AD functional level of the domain: `2008_R2`, `2012`, `2012_R2` or `2016`. At creation, the operator provisions at the nearest level that `samba-tool domain provision` accepts (2008_R2 or 2016) and then, if the target is higher, **raises** the live domain (schemaupgrade + functionalprep + level raise on the schema master) once **all DCs** announce the target. **Can only be raised**: AD cannot lower a level, and a lower value is rejected. The raise is **irreversible** and pauses destructive actions (eviction, scale-down) during the rollout (condition `RaisingFunctionalLevel`). `status.functionalLevel` gives the current level. |
+| `security.profile` | `Hardened` | `Hardened` or `Compatible`. See below. |
+| `security.overrides` | — | Explicit `smb.conf` `[global]` settings, applied on top of the profile. |
+| `security.kerberos` | Samba defaults | **Kerberos ticket lifetime** policy of the KDC (the "ticket" side of the default domain policy, next to `passwordPolicy`). Fields in **hours**: `ticketLifetimeHours` (TGT, Samba default 10 h), `serviceTicketLifetimeHours`, `renewalLifetimeHours` (default 24 h). An absent/0 field keeps Samba's default. Written to `smb.conf` (`kdc:user/service ticket lifetime`, `kdc:renewal lifetime`). *Note: a GPO Kerberos Policy on the domain would override these — the operator sets none.* |
+| `scheduling` | — | `nodeSelector`, `affinity`, `tolerations`, `priorityClassName` and **`runtimeClassName`** of the DC pod. `runtimeClassName` selects the container runtime — e.g. a **Kata** RuntimeClass for VM-level isolation of the DC. A per-pod-type default is also settable operator-wide via `podDefaults.<type>.runtimeClassName` ([install](/install/)); the CR value wins. |
+| `resources` | — | Requests and limits of the DC container. |
 
-### Profil de sécurité
+### Security profile
 
-`Hardened` impose :
+`Hardened` enforces:
 
-| Effet | Paramètre |
+| Effect | Setting |
 | --- | --- |
 | SMB 3.1.1 minimum | `server min protocol = SMB3_11` |
-| Signature SMB obligatoire | `server signing = mandatory` |
-| Chiffrement SMB obligatoire | `server smb encrypt = required` |
-| NTLM refusé, Kerberos seul | `ntlm auth = disabled` |
-| Bind LDAP simple en clair refusé | `ldap server require strong auth = yes` |
-| Pas d'énumération anonyme | `restrict anonymous = 2` |
-| Pas de NetBIOS | `disable netbios = yes`, `smb ports = 445` |
-| Chiffrements Kerberos forts uniquement | `kerberos encryption types = strong` |
+| Mandatory SMB signing | `server signing = mandatory` |
+| Mandatory SMB encryption | `server smb encrypt = required` |
+| NTLM refused, Kerberos only | `ntlm auth = disabled` |
+| Cleartext simple LDAP bind refused | `ldap server require strong auth = yes` |
+| No anonymous enumeration | `restrict anonymous = 2` |
+| No NetBIOS | `disable netbios = yes`, `smb ports = 445` |
+| Strong Kerberos ciphers only | `kerberos encryption types = strong` |
 
-`Compatible` garde les défauts de Samba.
+`Compatible` keeps Samba's defaults.
 
-:::caution[Applications LDAP en Hardened]
-`ntlm auth = disabled` refuse aussi les **binds LDAP simples, même sur LDAPS** : Samba vérifie leur mot de passe par NTLM. Une application qui s'authentifie par bind simple (DN + mot de passe) doit :
+:::caution[LDAP applications under Hardened]
+`ntlm auth = disabled` also refuses **simple LDAP binds, even over LDAPS**: Samba checks their password through NTLM. An application that authenticates with a simple bind (DN + password) must:
 
-- passer en Kerberos (SASL GSSAPI) sur LDAPS avec liaison de canal TLS, par exemple `LDAPSASL_CBINDING=tls-endpoint ldapsearch -O maxssf=0 -Y GSSAPI -H ldaps://…` ;
-- ou déclarer `security.overrides: {ntlm auth: ntlmv2-only}`. Le domaine lève alors `SecurityProfileWeakened`.
+- switch to Kerberos (SASL GSSAPI) over LDAPS with TLS channel binding, for example `LDAPSASL_CBINDING=tls-endpoint ldapsearch -O maxssf=0 -Y GSSAPI -H ldaps://…`;
+- or declare `security.overrides: {ntlm auth: ntlmv2-only}`. The domain then raises `SecurityProfileWeakened`.
 
-Sur LDAPS, Samba refuse aussi une couche de signature SASL par-dessus TLS (`Sign or Seal are not allowed if TLS is used`) : utilisez `maxssf=0`.
+Over LDAPS, Samba also refuses a SASL signing layer on top of TLS (`Sign or Seal are not allowed if TLS is used`): use `maxssf=0`.
 :::
 
-Un override qui contredit `Hardened` est appliqué, mais il lève la condition `SecurityProfileWeakened` avec le nom du paramètre et émet un Event `Warning`. Ces paramètres sont gérés par l'opérateur et ne peuvent pas être surchargés : `realm`, `workgroup`, `netbios name`, `server role`, `acl_xattr:security_acl_name`, `rpc server port:drsuapi`, `rpc server dynamic port range`, `dns update command`, `dns forwarder`, `tls *`, `idmap_ldb:use rfc2307`. Les surcharger donne `Ready=False`, raison `InvalidConfiguration`.
+An override that contradicts `Hardened` is applied, but it raises the `SecurityProfileWeakened` condition with the name of the setting and emits a `Warning` Event. These settings are managed by the operator and cannot be overridden: `realm`, `workgroup`, `netbios name`, `server role`, `acl_xattr:security_acl_name`, `rpc server port:drsuapi`, `rpc server dynamic port range`, `dns update command`, `dns forwarder`, `tls *`, `idmap_ldb:use rfc2307`. Overriding them yields `Ready=False`, reason `InvalidConfiguration`.
 
-## Plusieurs DC (multi-DC)
+## Multiple DCs (multi-DC)
 
-`spec.dcs[]` déclare un ou plusieurs **jeux de DC**. Omis, le domaine a un seul DC nommé `dc` (pods `corp-dc-0`). Pour plusieurs DC :
+`spec.dcs[]` declares one or more **DC sets**. When omitted, the domain has a single DC named `dc` (pods `corp-dc-0`). For multiple DCs:
 
 ```yaml
 spec:
@@ -106,12 +106,12 @@ spec:
       kind: ClusterIssuer
       name: my-ca
   dcs:
-    - name: dc                 # jeu "dc" : 2 DC → corp-dc-0, corp-dc-1
+    - name: dc                 # set "dc": 2 DCs → corp-dc-0, corp-dc-1
       count: 2
       storage:
         storageClassName: fast-block
         size: 4Gi
-      placement:               # optionnel ; sinon anti-affinité souple par défaut
+      placement:               # optional; otherwise soft anti-affinity by default
         topologySpreadConstraints:
           - maxSkew: 1
             topologyKey: kubernetes.io/hostname
@@ -119,75 +119,75 @@ spec:
             labelSelector:
               matchLabels:
                 cnds.dev/dc-set: dc
-    - name: edge                # jeu "edge" : 1 DC → corp-edge-0
+    - name: edge                # set "edge": 1 DC → corp-edge-0
       count: 1
-      roles: [pdc, rid]         # épingle ces rôles FSMO sur corp-edge-0
+      roles: [pdc, rid]         # pins these FSMO roles on corp-edge-0
 ```
 
-- `count` DC par jeu ; **7 maximum** tous jeux confondus. Chaque jeu a ses propres `placement`, `resources`, `storage`.
+- `count` DCs per set; **7 maximum** across all sets. Each set has its own `placement`, `resources`, `storage`.
 
-La répartition des DC se fait par placement Kubernetes (`scheduling` et `dcs[].placement` : `nodeSelector`, `affinity`, `tolerations`, `topologySpreadConstraints`). Les **sites AD** (*Sites and Services*) se déclarent avec [`SambaSite`](/reference/site/) (sites + sous-réseaux) ; `dcs[].site` place les DC d'un jeu dans un site nommé, pour un DC-Locator *site-aware*. Sans `site`, les DC vivent dans le site par défaut `Default-First-Site-Name` — où le **premier** DC (celui qui provisionne) reste toujours.
-- `roles[]` **épingle** des rôles FSMO (`schema`, `naming`, `pdc`, `rid`, `infrastructure`, `domaindns`, `forestdns`) sur le DC local-0 du jeu — uniquement si `count==1`. Non épinglés, les rôles sont répartis de façon déterministe. L'épinglage FSMO n'opère qu'en mode **Managed**.
-- Le join, la barrière de réplication, le scale-up/down et le transfert FSMO sont détaillés dans [Cycle de vie & mises à niveau](/lifecycle/#ajouter-des-controleurs-de-domaine-scale-up).
+DCs are distributed through Kubernetes placement (`scheduling` and `dcs[].placement`: `nodeSelector`, `affinity`, `tolerations`, `topologySpreadConstraints`). **AD sites** (*Sites and Services*) are declared with [`SambaSite`](/reference/site/) (sites + subnets); `dcs[].site` places a set's DCs in a named site, for site-aware DC-Locator. Without `site`, DCs live in the default site `Default-First-Site-Name` — where the **first** (provisioned) DC always stays.
+- `roles[]` **pins** FSMO roles (`schema`, `naming`, `pdc`, `rid`, `infrastructure`, `domaindns`, `forestdns`) on the set's local-0 DC — only if `count==1`. When not pinned, roles are distributed deterministically. FSMO pinning only operates in **Managed** mode.
+- Join, the replication barrier, scale-up/down and FSMO transfer are detailed in [Lifecycle & upgrades](/lifecycle/#add-domain-controllers-scale-up).
 
-:::note[Latence du join multi-DC]
-L'ajout d'un DC réplique la base via **DRS/RPC** et peut prendre du temps (selon le volume). L'agent épingle le `kinit` du join sur **TCP** vers le DC source — l'UDP vers un Service LoadBalancer est un trou noir en cluster. Le réseau doit laisser passer le trafic **pod → Service du DC** sur tous les ports Samba, **RPC compris** (135 + la plage `drsuapi`/dynamique épinglée) ; sur un cloud qui filtre par IP source (p. ex. l'*source/dest check* d'AWS), il faut autoriser le CIDR des pods à atteindre le Service. Un join lent ou en échec est **retenté** automatiquement.
+:::note[Multi-DC join latency]
+Adding a DC replicates the database over **DRS/RPC** and can take a while (depending on volume). The agent pins the join's `kinit` to **TCP** against the source DC — UDP to a LoadBalancer Service is an in-cluster black hole. The network must allow **pod → DC Service** traffic on every Samba port, **including RPC** (135 + the pinned `drsuapi`/dynamic range); on a cloud that filters by source IP (e.g. AWS source/dest check), allow the pod CIDR to reach the Service. A slow or failed join is **retried** automatically.
 :::
 
-Les configurations suivantes sont refusées (`Ready=False`) : noms de jeux dupliqués, rôle épinglé sur un jeu `count>1`, rôle épinglé deux fois, rôle inconnu, ou total supérieur à 7 DC.
+The following configurations are refused (`Ready=False`): duplicate set names, a role pinned on a `count>1` set, a role pinned twice, an unknown role, or a total greater than 7 DCs.
 
-## Niveau fonctionnel
+## Functional level
 
-`spec.functionalLevel` fixe le niveau fonctionnel AD du domaine (`2008_R2`, `2012`, `2012_R2`, `2016`). Il sert à la fois à la **création** et à la **montée** d'un domaine existant.
+`spec.functionalLevel` sets the AD functional level of the domain (`2008_R2`, `2012`, `2012_R2`, `2016`). It serves both the **creation** and the **raising** of an existing domain.
 
-### À la création
+### At creation
 
-L'opérateur provisionne au niveau le plus proche que `samba-tool domain provision` accepte — **2008_R2** ou **2016** — puis, si la cible est 2012/2012_R2, **monte** le domaine jusqu'à elle. Dans tous les cas vous obtenez un domaine au niveau demandé, sans manipulation.
+The operator provisions at the nearest level that `samba-tool domain provision` accepts — **2008_R2** or **2016** — and then, if the target is 2012/2012_R2, **raises** the domain up to it. In every case you get a domain at the requested level, with no manual steps.
 
-### Monter un domaine existant
+### Raising an existing domain
 
-Augmentez simplement `spec.functionalLevel` :
+Simply increase `spec.functionalLevel`:
 
 ```bash
 kubectl patch sambadomain corp --type=merge -p '{"spec":{"functionalLevel":"2016"}}'
 ```
 
-L'opérateur orchestre alors :
+The operator then orchestrates:
 
-1. **Rolling de tous les DC** — le `smb.conf` de chaque DC est re-rendu avec `ad dc functional level = <cible>` ; les pods DC redémarrent **un par un** (le suivant n'est touché qu'une fois le précédent `Ready`) pour annoncer la cible.
-2. **Barrière** — le maître de schéma ne monte le domaine que lorsque **tous** les DC annoncent au moins la cible (lu dans l'annuaire via `Lowest function level of a DC`). Un DC pas encore roulé bloque la montée, pas l'inverse.
-3. **Montée** — sur le maître de schéma : `samba-tool domain schemaupgrade` + `functionalprep` + `domain level raise` (les trois sont idempotents).
+1. **Rollout of all DCs** — each DC's `smb.conf` is re-rendered with `ad dc functional level = <target>`; the DC pods restart **one by one** (the next is touched only once the previous is `Ready`) to announce the target.
+2. **Barrier** — the schema master raises the domain only when **all** DCs announce at least the target (read from the directory via `Lowest function level of a DC`). A DC not yet rolled blocks the raise, not the other way around.
+3. **Raise** — on the schema master: `samba-tool domain schemaupgrade` + `functionalprep` + `domain level raise` (all three are idempotent).
 
-:::caution[Irréversible]
-AD **ne sait pas abaisser** un niveau fonctionnel. La montée est **définitive** : une fois à 2016, on ne redescend pas. Demander un `functionalLevel` **inférieur** au niveau courant est refusé — la condition `RaisingFunctionalLevel` passe `DowngradeRejected` et rien n'est tenté.
+:::caution[Irreversible]
+AD **cannot lower** a functional level. The raise is **permanent**: once at 2016, you cannot go back down. Requesting a `functionalLevel` **lower** than the current level is refused — the `RaisingFunctionalLevel` condition goes to `DowngradeRejected` and nothing is attempted.
 :::
 
-Pendant la montée (condition `RaisingFunctionalLevel = True`), l'opérateur suspend l'éviction d'un DC mort et le scale-down gracieux : aucun DC n'est retiré pendant le rolling, et ces actions reprennent une fois la cible atteinte. Ne supprimez pas non plus un pod DC à la main pendant une montée.
+During the raise (condition `RaisingFunctionalLevel = True`), the operator suspends the eviction of a dead DC and graceful scale-down: no DC is removed during the rollout, and these actions resume once the target is reached. Do not delete a DC pod by hand during a raise either.
 
-### Suivi
+### Tracking
 
-- `status.functionalLevel` : le niveau **courant** du domaine (lu dans l'annuaire). Il monte vers `spec.functionalLevel` une fois le rolling terminé.
-- Condition `RaisingFunctionalLevel` : `True`/`Raising` pendant la montée, `False`/`AtTarget` une fois atteint, `False`/`DowngradeRejected` si on a demandé moins.
+- `status.functionalLevel`: the **current** level of the domain (read from the directory). It rises towards `spec.functionalLevel` once the rollout is complete.
+- Condition `RaisingFunctionalLevel`: `True`/`Raising` during the raise, `False`/`AtTarget` once reached, `False`/`DowngradeRejected` if a lower level was requested.
 
-## Migration d'un AD Windows (`joinExisting`)
+## Migration from a Windows AD (`joinExisting`)
 
-`spec.joinExisting` fait basculer la provision en mode **reprise** : plutôt que de créer un domaine neuf, les DC **joignent** une forêt Active Directory Windows existante, répliquent l'annuaire, puis en reprennent les rôles FSMO (*lift-and-shift*). Le détail de la procédure (pré-requis, Secret de join, reprise des rôles, retrait des anciens DC) est décrit dans [Migration](/migration/).
+`spec.joinExisting` switches provisioning to **takeover** mode: rather than creating a fresh domain, the DCs **join** an existing Windows Active Directory forest, replicate the directory, and then take over its FSMO roles (*lift-and-shift*). The detailed procedure (prerequisites, join Secret, role takeover, removal of the old DCs) is described in [Migration](/migration/).
 
-## Politique de mot de passe
+## Password policy
 
-### Délégation vers les groupes builtin
+### Delegation to built-in groups
 
-Par défaut l'opérateur n'écrit jamais hors de `OU=cnds`. `spec.directory.allowedBuiltinGroups` — **vide par défaut** — est l'allowlist des groupes builtin (`Domain Admins`, `Backup Operators`, `GPO Creator Owners`…) qu'un [`SambaGroup`](/reference/group/) peut **rejoindre** via son `memberOf`. Sans entrée ici, aucun groupe ne peut cibler un builtin. L'opérateur ne gère que l'appartenance du groupe managé dans le builtin (son DN), jamais les autres membres ni les ACL.
+By default the operator never writes outside `OU=cnds`. `spec.directory.allowedBuiltinGroups` — **empty by default** — is the allowlist of built-in groups (`Domain Admins`, `Backup Operators`, `GPO Creator Owners`…) that a [`SambaGroup`](/reference/group/) may **join** via its `memberOf`. Without an entry here, no group can target a built-in. The operator manages only the managed group's membership in the built-in (its DN), never the other members or the ACLs.
 
 ```yaml
 spec:
   directory:
     rootOU: cnds
     allowedBuiltinGroups:
-      - Domain Admins        # un SambaGroup peut alors déclarer memberOf: [Domain Admins]
+      - Domain Admins        # a SambaGroup may then declare memberOf: [Domain Admins]
 ```
 
-`spec.passwordPolicy` fixe la **politique de mot de passe et de verrouillage par défaut du domaine** (`samba-tool domain passwordsettings`), en mode **`Managed`**. Chaque champ est **optionnel** : seul ce qui est posé est imposé, le reste garde la valeur courante de Samba. Pour des politiques **fines par utilisateur/groupe** (PSO), voir la CRD dédiée [`SambaPasswordPolicy`](/reference/directory/#sambapasswordpolicy-pso-politique-de-mot-de-passe-fine).
+`spec.passwordPolicy` sets the **default password and lockout policy of the domain** (`samba-tool domain passwordsettings`), in **`Managed`** mode. Each field is **optional**: only what is set is enforced, the rest keeps Samba's current value. For **fine-grained per-user/group** policies (PSO), see the dedicated CRD [`SambaPasswordPolicy`](/reference/passwordpolicy/).
 
 ```yaml
 spec:
@@ -196,72 +196,72 @@ spec:
     complexity: true
     historyLength: 24
     minAgeDays: 1
-    maxAgeDays: 90              # 0 = n'expire jamais
-    lockoutThreshold: 5        # 0 = pas de verrouillage
+    maxAgeDays: 90              # 0 = never expires
+    lockoutThreshold: 5        # 0 = no lockout
     lockoutDurationMinutes: 30
     lockoutResetMinutes: 30
 ```
 
-| Champ | `samba-tool` | Sens |
+| Field | `samba-tool` | Meaning |
 | --- | --- | --- |
-| `minLength` | `--min-pwd-length` | Longueur minimale (caractères). |
-| `complexity` | `--complexity` | Exige les règles de complexité AD. |
-| `historyLength` | `--history-length` | Mots de passe mémorisés (non réutilisables). |
-| `minAgeDays` | `--min-pwd-age` | Âge minimal avant changement (jours). |
-| `maxAgeDays` | `--max-pwd-age` | Âge maximal avant expiration (jours ; **0 = jamais**). |
-| `lockoutThreshold` | `--account-lockout-threshold` | Échecs avant verrouillage (**0 = désactivé**). |
-| `lockoutDurationMinutes` | `--account-lockout-duration` | Durée de verrouillage (minutes). |
-| `lockoutResetMinutes` | `--reset-account-lockout-after` | Fenêtre de remise à zéro du compteur (minutes). |
+| `minLength` | `--min-pwd-length` | Minimum length (characters). |
+| `complexity` | `--complexity` | Requires the AD complexity rules. |
+| `historyLength` | `--history-length` | Remembered passwords (cannot be reused). |
+| `minAgeDays` | `--min-pwd-age` | Minimum age before a change (days). |
+| `maxAgeDays` | `--max-pwd-age` | Maximum age before expiry (days; **0 = never**). |
+| `lockoutThreshold` | `--account-lockout-threshold` | Failures before lockout (**0 = disabled**). |
+| `lockoutDurationMinutes` | `--account-lockout-duration` | Lockout duration (minutes). |
+| `lockoutResetMinutes` | `--reset-account-lockout-after` | Window to reset the counter (minutes). |
 
-L'agent (sur le **PDC**, seul rédacteur) lit l'état courant et n'écrit **que** les champs qui diffèrent, puis re-vérifie à chaque resync (correction de dérive). En `Detached`, la politique est laissée à l'admin (RSAT).
+The agent (on the **PDC**, the only writer) reads the current state and writes **only** the fields that differ, then re-checks on each resync (drift correction). In `Detached`, the policy is left to the admin (RSAT).
 
 ## `status`
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `domainSID` | SID du domaine, fixé à la provision et jamais modifié. |
-| `functionalLevel` | Niveau fonctionnel AD **courant** du domaine, lu dans l'annuaire. Monte vers `spec.functionalLevel` quand tous les DC ont roulé. |
-| `health` | Santé agrégée du domaine : `OK`, `Degraded`, `Critical` ou `Unknown`. `healthMessage` donne le détail (p. ex. quel DC est down). Distinct de `Ready` : un domaine servi mais avec un DC en moins est `Ready=True` / `health=Degraded`. |
-| `healthMessage` | Texte lisible expliquant `health`. |
-| `domainControllers[]` | Correspondance k8s ↔ AD par DC : `name` (le **Pod**, p. ex. `corp-dc-0`), `netbiosName` (p. ex. `DC-0`), `hostname` (dNSHostName), `ready`, `provisioned` (le DC a bien été provisionné/joint — jamais remis à zéro), `address` (adresse enregistrée), `reachable` (l'API de statut de l'agent répond), `fsmoRoles` (donc quel Pod porte quel rôle). Voir [Nommage et identité AD](/naming-identity/). |
-| `dns.nameservers` | Adresses à utiliser comme serveur DNS (postes, `dnsConfig` des pods). |
-| `dns.coreDNSStub` | Bloc de renvoi conditionnel à ajouter vous-même à un CoreDNS, si vous le souhaitez. |
-| `conditions` | Voir ci-dessous. |
+| `domainSID` | Domain SID, fixed at provision time and never modified. |
+| `functionalLevel` | **Current** AD functional level of the domain, read from the directory. Rises towards `spec.functionalLevel` when all DCs have rolled. |
+| `health` | Aggregated health of the domain: `OK`, `Degraded`, `Critical` or `Unknown`. `healthMessage` gives the detail (e.g. which DC is down). Distinct from `Ready`: a domain that is served but with one DC missing is `Ready=True` / `health=Degraded`. |
+| `healthMessage` | Human-readable text explaining `health`. |
+| `domainControllers[]` | k8s ↔ AD mapping per DC: `name` (the **Pod**, e.g. `corp-dc-0`), `netbiosName` (e.g. `DC-0`), `hostname` (dNSHostName), `ready`, `provisioned` (the DC was indeed provisioned/joined — never reset), `address` (registered address), `reachable` (the agent's status API responds), `fsmoRoles` (so which Pod carries which role). See [AD naming and identity](/naming-identity/). |
+| `dns.nameservers` | Addresses to use as DNS server (workstations, pods' `dnsConfig`). |
+| `dns.coreDNSStub` | Conditional-forwarding block to add yourself to a CoreDNS, if you wish. |
+| `conditions` | See below. |
 
 ### Conditions
 
-| Type | Signification |
+| Type | Meaning |
 | --- | --- |
-| `Ready` | Tous les DC servent les clients. Raisons d'attente : `WaitingForAddress`, `WaitingForCertificate`, `WaitingForPod`, `RestartingToApplyChanges`, `AdminSecretMissing`, `InvalidConfiguration`, `LifecycleError`. |
-| `Provisioned` | Le domaine existe sur le volume du premier DC. |
-| `DataLoss` | Le volume du dernier DC a disparu après la provision. L'opérateur **ne reprovisionne jamais** : [restaurez une sauvegarde](/reference/backup/#restauration). |
-| `SecurityProfileWeakened` | Un override affaiblit le profil `Hardened` ; le message liste les paramètres. |
-| `RaisingFunctionalLevel` | `True`/`Raising` pendant une montée de niveau fonctionnel (les actions destructrices sont en pause) ; `False`/`AtTarget` une fois atteint ; `False`/`DowngradeRejected` si on demande un niveau inférieur. |
-| `DNSRegistered` | Chaque DC résout-il ses propres enregistrements (A sur l'adresse de Service, SRV `_ldap._tcp` qui le nomme) : `True`/`DNSRegistered` ok ; `False`/`DNSRegistrationFailed` (échec soutenu, message = le DC et la cause) ; `Unknown`/`DNSChecking` (fenêtre de grâce après démarrage). **Séparé de `Ready`** : un souci DNS est visible sans sortir le DC du Service. |
+| `Ready` | All DCs serve clients. Waiting reasons: `WaitingForAddress`, `WaitingForCertificate`, `WaitingForPod`, `RestartingToApplyChanges`, `AdminSecretMissing`, `InvalidConfiguration`, `LifecycleError`. |
+| `Provisioned` | The domain exists on the first DC's volume. |
+| `DataLoss` | The last DC's volume disappeared after provisioning. The operator **never reprovisions**: [restore a backup](/reference/backup/#restauration). |
+| `SecurityProfileWeakened` | An override weakens the `Hardened` profile; the message lists the settings. |
+| `RaisingFunctionalLevel` | `True`/`Raising` during a functional-level raise (destructive actions are paused); `False`/`AtTarget` once reached; `False`/`DowngradeRejected` if a lower level is requested. |
+| `DNSRegistered` | Does each DC resolve its own records (A on the Service address, SRV `_ldap._tcp` that names it): `True`/`DNSRegistered` ok; `False`/`DNSRegistrationFailed` (sustained failure, message = the DC and the cause); `Unknown`/`DNSChecking` (grace window after startup). **Separate from `Ready`**: a DNS issue is visible without taking the DC out of the Service. |
 
-## Objets créés
+## Objects created
 
-Pour un domaine `corp` :
+For a domain `corp`:
 
-| Objet | Nom | Rôle |
+| Object | Name | Role |
 | --- | --- | --- |
-| Pod | `corp-dc-0` | Le DC. Hostname `dc-0`, sans privilège (7 capabilities). Conteneur d'init `install-agent` (agent CNDS depuis l'image de l'opérateur), conteneur `samba` lancé par l'agent. |
-| PersistentVolumeClaim | `corp-dc-0` | `/var/lib/samba` : base, configuration, SYSVOL. |
-| Service | `corp-dc-0` | Adresse stable du DC, enregistrée dans la zone AD. |
-| Service | `corp` | Point d'entrée ClusterIP vers les DC prêts. |
-| ConfigMap | `corp-dc-0-config` | `smb.conf` généré. |
-| Certificate / Secret | `corp-dc-0` / `corp-dc-0-tls` | Certificat LDAPS (SAN : `dc-0.<zone>`, `<zone>`, noms de Services, adresse). |
-| Secret | `corp-admin` | Mot de passe Administrator, s'il est généré. |
-| PodDisruptionBudget | `corp-dc-pdb` | **Multi-DC seulement** : `maxUnavailable=1` — un drain ne descend qu'un DC à la fois. Absent (et supprimé) en single-DC. |
+| Pod | `corp-dc-0` | The DC. Hostname `dc-0`, unprivileged (7 capabilities). Init container `install-agent` (CNDS agent from the operator image), `samba` container launched by the agent. |
+| PersistentVolumeClaim | `corp-dc-0` | `/var/lib/samba`: database, configuration, SYSVOL. |
+| Service | `corp-dc-0` | Stable address of the DC, registered in the AD zone. |
+| Service | `corp` | ClusterIP entry point to the ready DCs. |
+| ConfigMap | `corp-dc-0-config` | Generated `smb.conf`. |
+| Certificate / Secret | `corp-dc-0` / `corp-dc-0-tls` | LDAPS certificate (SAN: `dc-0.<zone>`, `<zone>`, Service names, address). |
+| Secret | `corp-admin` | Administrator password, if it is generated. |
+| PodDisruptionBudget | `corp-dc-pdb` | **Multi-DC only**: `maxUnavailable=1` — a drain takes down only one DC at a time. Absent (and removed) in single-DC. |
 
-Le nom du domaine est plafonné à **13 caractères** car il préfixe tous ces objets (noms de Service ≤ 63) — voir [Nommage et identité AD](/naming-identity/).
+The domain name is capped at **13 characters** because it prefixes all these objects (Service names ≤ 63) — see [AD naming and identity](/naming-identity/).
 
-## Cycle de vie
+## Lifecycle
 
-Résumé ; le détail (upgrade de version, montée de niveau fonctionnel, scale up/down, teardown) est dans [Cycle de vie & mises à niveau](/lifecycle/).
+Summary; the detail (version upgrade, functional-level raise, scale up/down, teardown) is in [Lifecycle & upgrades](/lifecycle/).
 
-- **Création** : l'opérateur attend l'adresse du Service, puis le certificat, puis démarre le DC racine et provisionne le domaine **une seule fois** ; les DC suivants **joignent** le domaine l'un après l'autre. Un marqueur sur le volume et `status.domainSID` empêchent toute seconde provision.
-- **Redémarrage du pod** : même identité, même volume, ni provision ni join.
-- **Changement de configuration, d'image ou de certificat** : les pods DC sont recréés **un par un** pour l'appliquer (levier `spec-hash`). Multi-DC : le domaine reste servi ; mono-DC : brève coupure.
-- **Volume existant** (domaine recréé avec `Retain`) : le domaine du volume est repris tel quel.
-- **Suppression** : finalizer ; pods, Services, ConfigMap et certificat sont supprimés ; le volume et le Secret admin suivent `reclaimPolicy`.
+- **Creation**: the operator waits for the Service address, then the certificate, then starts the root DC and provisions the domain **only once**; the following DCs **join** the domain one after another. A marker on the volume and `status.domainSID` prevent any second provision.
+- **Pod restart**: same identity, same volume, neither provision nor join.
+- **Configuration, image or certificate change**: the DC pods are recreated **one by one** to apply it (`spec-hash` lever). Multi-DC: the domain stays served; single-DC: a brief outage.
+- **Existing volume** (domain recreated with `Retain`): the domain on the volume is taken over as-is.
+- **Deletion**: finalizer; pods, Services, ConfigMap and certificate are deleted; the volume and the admin Secret follow `reclaimPolicy`.

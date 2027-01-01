@@ -1,40 +1,40 @@
 ---
-title: "Objets d'annuaire"
+title: "Directory objects"
 ---
 
-En mode `management: Managed`, les objets d'annuaire — OU, utilisateurs, groupes, enregistrements DNS, politiques de mot de passe — se déclarent en ressources Kubernetes, dans le namespace de leur `SambaDomain`. L'agent du pod DC les applique dans l'annuaire ; voir [Modèle de sécurité](/security/).
+In `management: Managed` mode, the directory objects — OUs, users, groups, DNS records, password policies — are declared as Kubernetes resources, in the namespace of their `SambaDomain`. The DC pod's agent applies them in the directory; see [Security model](/security/).
 
-Pour un domaine `Detached`, ces ressources ne sont pas appliquées : elles restent `Ready=False`, raison `DomainDetached`. Elles peuvent être supprimées à tout moment sans modifier l'annuaire.
+For a `Detached` domain, these resources are not applied: they stay `Ready=False`, reason `DomainDetached`. They can be deleted at any time without modifying the directory.
 
-## Règles communes
+## Common rules
 
-| Règle | Comportement |
+| Rule | Behavior |
 | --- | --- |
-| Périmètre | Tout objet géré vit sous l'OU racine `OU=<spec.directory.rootOU>` (défaut `cnds`), créée au besoin. Rien en dehors n'est jamais modifié. |
-| Propriété | Un objet est retrouvé par son `objectGUID` (`status.objectGUID`), jamais par son nom. |
-| Objet existant | Si un objet du même nom existe déjà, la ressource passe `Ready=False`, raison `AlreadyExists`, et l'objet n'est pas touché. L'annotation `cnds.dev/adopt: "true"` permet de le reprendre. |
-| Dérive | Seuls les attributs **déclarés** dans la ressource sont rétablis, toutes les `CNDS_DIRECTORY_RESYNC` (60 s par défaut). Les autres attributs, modifiés à la main, ne sont pas touchés. |
-| Objet supprimé à la main | Il est recréé à la boucle suivante, avec un nouvel `objectGUID`. |
-| Suppression | `deletionPolicy: Delete` (défaut) supprime l'objet AD ; `Orphan` le laisse en place. |
-| Domaine supprimé | Les ressources restent supprimables : leur finalizer est libéré sans toucher l'annuaire. |
+| Scope | Every managed object lives under the root OU `OU=<spec.directory.rootOU>` (default `cnds`), created as needed. Nothing outside is ever modified. |
+| Ownership | An object is located by its `objectGUID` (`status.objectGUID`), never by its name. |
+| Existing object | If an object with the same name already exists, the resource goes `Ready=False`, reason `AlreadyExists`, and the object is not touched. The annotation `cnds.dev/adopt: "true"` lets you take it over. |
+| Drift | Only the attributes **declared** in the resource are restored, every `CNDS_DIRECTORY_RESYNC` (60 s by default). The other attributes, changed by hand, are not touched. |
+| Object deleted by hand | It is recreated on the next loop, with a new `objectGUID`. |
+| Deletion | `deletionPolicy: Delete` (default) deletes the AD object; `Orphan` leaves it in place. |
+| Domain deleted | The resources remain deletable: their finalizer is released without touching the directory. |
 
-## SambaDomain : politique d'annuaire
+## SambaDomain: directory policy
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `spec.directory.rootOU` | `cnds` | OU, sous la racine du domaine, où vivent tous les objets gérés. |
-| `spec.directory.machineAccountQuota` | *(domaine : 0 à la création)* | Valeur de `ms-DS-MachineAccountQuota` : combien de comptes machine un utilisateur ordinaire peut créer. Appliqué seulement à la création d'un nouveau domaine. |
-| `spec.directory.defaultComputerOURef` | *(non posé)* | Redirige les comptes machine joints **sans OU explicite** (jointure Windows, `net ads join` sans `createcomputer=`) vers la `SambaOrganizationalUnit` référencée, au lieu de `CN=Computers`. |
+| `spec.directory.rootOU` | `cnds` | OU, under the domain root, where all managed objects live. |
+| `spec.directory.machineAccountQuota` | *(domain: 0 at creation)* | Value of `ms-DS-MachineAccountQuota`: how many machine accounts an ordinary user can create. Applied only at the creation of a new domain. |
+| `spec.directory.defaultComputerOURef` | *(not set)* | Redirects machine accounts joined **without an explicit OU** (Windows join, `net ads join` without `createcomputer=`) to the referenced `SambaOrganizationalUnit`, instead of `CN=Computers`. |
 
-### Placement des comptes machine (`defaultComputerOURef`)
+### Machine account placement (`defaultComputerOURef`)
 
-Une `SambaGroupPolicy` ne peut être liée qu'à une **OU** (ou à la racine), jamais au conteneur
-intégré `CN=Computers`. Or une machine jointe au domaine sans OU cible y atterrit par défaut : les
-GPO liées à une OU ne l'atteignent alors jamais.
+A `SambaGroupPolicy` can only be linked to an **OU** (or to the root), never to the built-in
+container `CN=Computers`. Yet a machine joined to the domain without a target OU lands there by default: the
+GPOs linked to an OU then never reach it.
 
-`defaultComputerOURef` règle cela en repointant l'objet bien connu « Computers » du domaine (la cible
-du `redircmp` d'Active Directory) vers l'OU choisie. Dès lors, toute machine jointe sans OU explicite
-est créée dans cette OU et reçoit les GPO qui y sont liées.
+`defaultComputerOURef` fixes this by repointing the domain's well-known "Computers" object (the target
+of Active Directory's `redircmp`) to the chosen OU. From then on, any machine joined without an explicit OU
+is created in that OU and receives the GPOs linked to it.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -52,14 +52,14 @@ metadata:
   name: corp
 spec:
   directory:
-    defaultComputerOURef:  # les nouvelles machines y atterrissent
+    defaultComputerOURef:  # new machines land here
       name: workstations
 ```
 
-- L'OU doit être **Ready**. Appliqué par le détenteur PDC, domaines **Managed** uniquement.
-- Les membres joints par CNDS (SambaFileServer, RADIUS) gardent leur propre OU (`OU=machines`),
-  car ils précisent `createcomputer=` à la jointure — ils ne sont pas affectés.
-- **Agit seulement si le champ est posé** : retirer le champ **ne restaure pas** `CN=Computers`
-  (même prudence que `machineAccountQuota` : un domaine existant n'est jamais modifié en silence) ;
-  les machines déjà présentes dans `CN=Computers` ne sont pas déplacées — seules les **nouvelles**
-  jointures sont redirigées.
+- The OU must be **Ready**. Applied by the PDC holder, **Managed** domains only.
+- Members joined by CNDS (SambaFileServer, RADIUS) keep their own OU (`OU=machines`),
+  because they specify `createcomputer=` at join — they are not affected.
+- **Acts only if the field is set**: removing the field **does not restore** `CN=Computers`
+  (same caution as `machineAccountQuota`: an existing domain is never silently modified);
+  machines already present in `CN=Computers` are not moved — only the **new**
+  joins are redirected.

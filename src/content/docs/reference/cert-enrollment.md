@@ -1,55 +1,55 @@
 ---
-title: "Enrôlement de certificats (SambaCertEnrollment)"
+title: "Certificate enrollment (SambaCertEnrollment)"
 ---
 
-`SambaCertEnrollment` expose les Web Services d'enrôlement de certificats Windows — **CEP** (MS-XCEP) et **CES** (MS-WSTEP) — devant une **CA OpenBao/Vault existante**. Il remplace l'**autoenrollment** d'AD CS. L'opérateur référence OpenBao ; il ne le déploie pas et ne détient pas la clé de la CA.
+`SambaCertEnrollment` exposes the Windows certificate enrollment Web Services — **CEP** (MS-XCEP) and **CES** (MS-WSTEP) — in front of an **existing OpenBao/Vault CA**. It replaces AD CS **autoenrollment**. The operator references OpenBao; it does not deploy it and does not hold the CA key.
 
-## Prérequis OpenBao : moteur PKI + rôle CEL
+## OpenBao prerequisites: PKI engine + CEL role
 
-Côté OpenBao (hors CNDS) : un moteur **PKI** monté avec une CA. L'émission passe par un **rôle CEL** (`cel/roles/<role>`, OpenBao ≥ 2.3.1), pas un rôle `roles/` classique.
+On the OpenBao side (outside CNDS): a **PKI** engine mounted with a CA. Issuance goes through a **CEL role** (`cel/roles/<role>`, OpenBao ≥ 2.3.1), not a classic `roles/` role.
 
-L'autoenrollment machine Windows soumet un CSR **sans sujet** (le template n'a pas le bit *enrollee-supplies-subject*), et le certificat émis doit porter l'extension **certificate-template** (OID `1.3.6.1.4.1.311.21.7`) — sinon Windows ré-enrôle à chaque cycle de GPO. Un rôle CEL nomme le certificat depuis l'identité authentifiée et ajoute cette extension ; un rôle `sign/` classique ne sait faire ni l'un ni l'autre.
+Windows machine autoenrollment submits a CSR **without a subject** (the template does not have the *enrollee-supplies-subject* bit), and the issued certificate must carry the **certificate-template** extension (OID `1.3.6.1.4.1.311.21.7`) — otherwise Windows re-enrolls on every GPO cycle. A CEL role names the certificate from the authenticated identity and adds this extension; a classic `sign/` role can do neither.
 
-L'opérateur provisionne le rôle CEL automatiquement quand `spec.openbao.provisionTokenSecretRef` est fourni : un init-container le crée ou le met à jour par template (sujet depuis l'identité Kerberos authentifiée, KeyUsage, EKU, validité, extension template). Sans ce token, créez le rôle vous-même (`cel/roles/<role>`).
+The operator provisions the CEL role automatically when `spec.openbao.provisionTokenSecretRef` is supplied: an init-container creates or updates it from a template (subject from the authenticated Kerberos identity, KeyUsage, EKU, validity, template extension). Without this token, create the role yourself (`cel/roles/<role>`).
 
-## Permissions des tokens
+## Token permissions
 
-Deux à trois tokens, à privilèges séparés.
+Two to three tokens, with separate privileges.
 
-**Token de signature** (`spec.openbao.tokenSecretRef`) — monté dans le serveur d'enrôlement au runtime. Il ne peut que **signer** :
+**Signing token** (`spec.openbao.tokenSecretRef`) — mounted in the enrollment server at runtime. It can only **sign**:
 
 ```hcl
-# Un chemin par rôle utilisé dans spec.templates[].role (moindre privilège) :
+# One path per role used in spec.templates[].role (least privilege):
 path "pki/cel/sign/server" { capabilities = ["update"] }
 path "pki/cel/sign/user"   { capabilities = ["update"] }
 ```
 
-:::caution[Un chemin par rôle, aligné sur les templates]
-Le token runtime ne peut signer **que** les rôles listés. Ajouter un template (`spec.templates`) avec un nouveau rôle sans ajouter son `cel/sign/<role>` ici fait échouer la signature en **`403 permission denied`**. Tenez cette policy alignée sur les `role` de `spec.templates`. Un wildcard `cel/sign/*` l'éviterait mais élargit le privilège : à proscrire.
+:::caution[One path per role, aligned with the templates]
+The runtime token can sign **only** the roles listed. Adding a template (`spec.templates`) with a new role without adding its `cel/sign/<role>` here makes the signing fail with **`403 permission denied`**. Keep this policy aligned with the `role`s of `spec.templates`. A `cel/sign/*` wildcard would avoid it but broadens the privilege: to be banned.
 :::
 
-**Token de provision** (`spec.openbao.provisionTokenSecretRef`, optionnel) — monté **uniquement** dans l'init-container de provisioning, qui crée les rôles CEL puis s'arrête :
+**Provisioning token** (`spec.openbao.provisionTokenSecretRef`, optional) — mounted **only** in the provisioning init-container, which creates the CEL roles then stops:
 
 ```hcl
 path "pki/cel/roles/*" { capabilities = ["create", "update"] }
 ```
 
-Rien d'autre n'est nécessaire :
+Nothing else is needed:
 
-- **Pas** de `issue` : CNDS signe un CSR fourni par le client (`cel/sign`), il ne génère jamais la clé côté serveur.
-- **Pas** de lecture `pki/cert/ca` : l'endpoint CA d'OpenBao est public (non authentifié) ; l'opérateur récupère la CA pour la publier sans token.
-- **Pas** d'accès `config`, `root`, ni à d'autres montages.
+- **No** `issue`: CNDS signs a CSR supplied by the client (`cel/sign`), it never generates the key on the server side.
+- **No** `pki/cert/ca` read: OpenBao's CA endpoint is public (unauthenticated); the operator fetches the CA to publish it without a token.
+- **No** access to `config`, `root`, or any other mount.
 
-**Token de révocation** (`spec.openbao.revokeTokenSecretRef`, optionnel) — monté **uniquement** dans le Job qu'une [`SambaCertRevocation`](#révoquer-un-certificat) déclenche :
+**Revocation token** (`spec.openbao.revokeTokenSecretRef`, optional) — mounted **only** in the Job that a [`SambaCertRevocation`](#revoke-a-certificate) triggers:
 
 ```hcl
 path "pki/revoke"     { capabilities = ["update"] }
 path "pki/crl/rotate" { capabilities = ["read"] }
 ```
 
-Le droit `read` sur `crl/rotate` publie la révocation immédiatement : avec `auto_rebuild=true`, OpenBao ne reconstruit la CRL que périodiquement, donc le Job force un `crl/rotate` juste après la révocation. Nécessaire uniquement si vous révoquez via `SambaCertRevocation`.
+The `read` right on `crl/rotate` publishes the revocation immediately: with `auto_rebuild=true`, OpenBao only rebuilds the CRL periodically, so the Job forces a `crl/rotate` right after the revocation. Needed only if you revoke via `SambaCertRevocation`.
 
-Créez les tokens :
+Create the tokens:
 
 ```bash
 bao policy write samba-ces-sign ./sign.hcl && bao policy write samba-ces-prov ./prov.hcl
@@ -59,21 +59,21 @@ bao token create -policy=samba-ces-prov -period=768h -field=token \
   | kubectl -n <ns> create secret generic ces-bao-prov --from-literal=token=/dev/stdin
 ```
 
-Le token runtime ne peut que signer : même s'il fuite, il ne peut ni réécrire les règles d'émission ni lire la clé de la CA. Le token de provision n'est jamais présent dans le conteneur qui sert le trafic. Le token de révocation ne vit que le temps d'un Job. L'opérateur n'en lit aucun — le kubelet les monte.
+The runtime token can only sign: even if it leaks, it can neither rewrite the issuance rules nor read the CA key. The provisioning token is never present in the container that serves traffic. The revocation token only lives for the duration of a Job. The operator reads none of them — the kubelet mounts them.
 
-:::danger[Un token qui signe un rôle de logon équivaut à un Domain Admin]
-La liaison d'identité (CN, UPN, SID) est faite par le **serveur** d'enrôlement à partir du Kerberos authentifié, pas par le rôle CEL, qui signe le CSR tel quel. Quiconque détient un token pouvant signer un rôle de *logon* (`cel/sign/<role>` de scope `logon`/`logonsid`) peut, en appelant OpenBao en direct, forger un certificat d'ouverture de session pour **n'importe quelle identité, Administrator compris**. Règles :
+:::danger[A token that signs a logon role equals a Domain Admin]
+The identity binding (CN, UPN, SID) is done by the enrollment **server** from the authenticated Kerberos, not by the CEL role, which signs the CSR as-is. Anyone holding a token able to sign a *logon* role (`cel/sign/<role>` with scope `logon`/`logonsid`) can, by calling OpenBao directly, forge a logon certificate for **any identity, including Administrator**. Rules:
 
-- Un token par rôle, le plus étroit possible. Ne regroupez jamais un rôle de logon avec d'autres.
-- Le token d'enrôlement KDC (`pkinit.caIssuance.tokenSecretRef`) doit être **séparé** et scopé à `cel/sign/kdc` seul ; réciproquement, `kdc` ne doit pas figurer dans le token runtime.
-- Donnez au template de logon un **issuer dédié** (`templates[].issuerRef`) et ne publiez **que** cette CA dans NTAuth. Les ancres du KDC ne font alors confiance qu'à elle : un certificat signé par toute autre CA est rejeté au PKINIT quel que soit son SID.
-- La révocation ne coupe pas le logon : le KDC ne vérifie pas la CRL au PKINIT. Le coupe-circuit immédiat d'une identité compromise est la **désactivation du compte**.
+- One token per role, as narrow as possible. Never group a logon role with others.
+- The KDC enrollment token (`pkinit.caIssuance.tokenSecretRef`) must be **separate** and scoped to `cel/sign/kdc` alone; conversely, `kdc` must not appear in the runtime token.
+- Give the logon template a **dedicated issuer** (`templates[].issuerRef`) and publish **only** this CA into NTAuth. The KDC anchors then trust only it: a certificate signed by any other CA is rejected at PKINIT regardless of its SID.
+- Revocation does not cut off logon: the KDC does not check the CRL at PKINIT. The immediate kill-switch for a compromised identity is **disabling the account**.
 :::
 
-En `bao`, les deux credentials dédiés que ces règles imposent — le token d'enrôlement KDC et l'issuer de logon :
+In `bao`, the two dedicated credentials these rules require — the KDC enrollment token and the logon issuer:
 
 ```hcl
-# kdc.hcl — token d'enrôlement KDC, scopé cel/sign/kdc SEUL (jamais dans le token runtime)
+# kdc.hcl — KDC enrollment token, scoped to cel/sign/kdc ONLY (never in the runtime token)
 path "pki/cel/sign/kdc" { capabilities = ["update"] }
 ```
 
@@ -83,27 +83,27 @@ bao token create -policy=samba-kdc-sign -period=768h -field=token \
   | kubectl -n <ns> create secret generic kdc-bao --from-literal=token=/dev/stdin
 # → SambaDomain.spec.pkinit.caIssuance.tokenSecretRef: { name: kdc-bao }
 
-# Issuer de logon dédié, généré dans le mount PKI et publié SEUL dans NTAuth :
+# Dedicated logon issuer, generated in the PKI mount and published ALONE in NTAuth:
 bao write pki/root/rotate/internal common_name="CORP Logon CA" issuer_name=logon
-# → SambaCertEnrollment : templates[].issuerRef: logon   (scope logon/logonsid)
-# → SambaTrustedCA (ntAuth: true) ne publiant QUE cette CA
+# → SambaCertEnrollment: templates[].issuerRef: logon   (scope logon/logonsid)
+# → SambaTrustedCA (ntAuth: true) publishing ONLY this CA
 ```
 
-### Authentification Kubernetes (sans token statique)
+### Kubernetes authentication (no static token)
 
-Plutôt qu'un token de signature statique dans le serveur d'enrôlement, mettez `spec.openbao.kubernetesAuth` : le runtime s'authentifie à OpenBao avec son ServiceAccount (auth method Kubernetes) et obtient un token de quelques minutes qu'il renouvelle. Le seul credential dans le pod est alors le JWT de ServiceAccount, et `tokenSecretRef` devient inutile pour le runtime.
+Rather than a static signing token in the enrollment server, set `spec.openbao.kubernetesAuth`: the runtime authenticates to OpenBao with its ServiceAccount (Kubernetes auth method) and obtains a token valid for a few minutes that it renews. The only credential in the pod is then the ServiceAccount JWT, and `tokenSecretRef` becomes unnecessary for the runtime.
 
 ```yaml
 openbao:
-  kubernetesAuth:  # path défaut : kubernetes
+  kubernetesAuth:  # default path: kubernetes
     role: samba-ces-runtime
     serviceAccountName: corp-ces-enroll
     audience: openbao
 ```
 
-Donnez une audience **dédiée** (ici `openbao`, à poser aussi sur le rôle OpenBao) : le token de ServiceAccount projeté est alors refusé par l'API Kubernetes ; s'il fuit, il ne vaut que pour le login OpenBao. Donnez au ServiceAccount aucune RBAC.
+Give a **dedicated** audience (here `openbao`, to be set on the OpenBao role too): the projected ServiceAccount token is then rejected by the Kubernetes API; if it leaks, it is only good for the OpenBao login. Give the ServiceAccount no RBAC.
 
-Côté OpenBao : `bao auth enable kubernetes`, sa configuration (host/CA, reviewer avec `system:auth-delegator`), puis un rôle liant le ServiceAccount à la policy sign-only avec un TTL court :
+On the OpenBao side: `bao auth enable kubernetes`, its configuration (host/CA, reviewer with `system:auth-delegator`), then a role binding the ServiceAccount to the sign-only policy with a short TTL:
 
 ```bash
 bao write auth/kubernetes/role/samba-ces-runtime \
@@ -111,11 +111,11 @@ bao write auth/kubernetes/role/samba-ces-runtime \
   token_policies=samba-ces-runtime ttl=10m
 ```
 
-### Audit des signatures
+### Auditing signatures
 
-Activez l'audit OpenBao : chaque signature journalise l'identité du token et le serial émis. Avec `kubernetesAuth`, les signatures de logon légitimes portent toutes l'identité du ServiceAccount du serveur d'enrôlement. Une entrée d'audit `request.path = <mount>/cel/sign/<rôle de logon>` dont l'identité diffère de celle du serveur d'enrôlement signale une signature hors serveur — un usage direct du token : à alerter. Le serveur émet aussi, pour chaque certificat de logon, une ligne `ces SECURITY issued-logon-cert … serial=…` qui sert de corrélation par serial.
+Enable OpenBao audit: each signature logs the token identity and the issued serial. With `kubernetesAuth`, legitimate logon signatures all carry the identity of the enrollment server's ServiceAccount. An audit entry `request.path = <mount>/cel/sign/<logon role>` whose identity differs from that of the enrollment server signals a signature outside the server — a direct use of the token: to alert on. The server also emits, for each logon certificate, a line `ces SECURITY issued-logon-cert … serial=…` that serves as correlation by serial.
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -132,92 +132,92 @@ spec:
     tokenSecretRef:  # sign-only (cel/sign/<role>)
       name: ces-bao
       key: token
-    provisionTokenSecretRef:  # optionnel : l'opérateur crée les rôles CEL
+    provisionTokenSecretRef:  # optional: the operator creates the CEL roles
       name: ces-bao-prov
       key: token
   templates:
-    - name: Machine  # scope: machine (défaut) — cert d'ordinateur
+    - name: Machine  # scope: machine (default) — computer cert
       role: server
-    - name: User  # scope: user — cert utilisateur (CN + SAN UPN)
+    - name: User  # scope: user — user cert (CN + UPN SAN)
       role: user
       scope: user
-  auth: mtls                  # mtls (certif. client) | kerberos (SPNEGO, autoenroll machine) | usernamePassword
-  clientCASecretRef:  # requis pour mtls (vérifie les certs clients)
+  auth: mtls                  # mtls (client cert) | kerberos (SPNEGO, machine autoenroll) | usernamePassword
+  clientCASecretRef:  # required for mtls (verifies client certs)
     name: enroll-client-ca
-  tls:  # cert HTTPS du serveur (cert-manager)
+  tls:  # server HTTPS cert (cert-manager)
     issuerRef:
       name: corp-ca
       kind: ClusterIssuer
-  publishCA: true             # publie la CA émettrice dans NTAuth/root (SambaTrustedCA managé)
-  autoenroll: true            # pose la GPO d'autoenrollment (SambaGroupPolicy managée)
+  publishCA: true             # publishes the issuing CA into NTAuth/root (managed SambaTrustedCA)
+  autoenroll: true            # lays down the autoenrollment GPO (managed SambaGroupPolicy)
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef` | requis | Domaine de rattachement (realm, DNS). |
-| `openbao.address` / `.mount` | requis | OpenBao/Vault et le montage PKI (`pki`). |
-| `openbao.tokenSecretRef` | requis | Token **sign-only** monté au runtime (`cel/sign/<role>`). |
-| `openbao.provisionTokenSecretRef` | — | Token de provision des rôles CEL, monté uniquement dans l'init. |
-| `openbao.revokeTokenSecretRef` | — | Token de **révocation** (`update` sur `<mount>/revoke`), monté uniquement dans le Job d'une [`SambaCertRevocation`](#révoquer-un-certificat). Requis seulement pour révoquer. |
-| `openbao.publicAddress` | — | URL OpenBao joignable par les clients (LB), pour le CDP (CRL) et l'AIA/OCSP embarqués dans chaque certificat. L'init active aussi l'auto-rebuild de la CRL. Sans elle, Windows juge le certificat « révocation inconnue » et rejette la chaîne. Voir [Révocation](#révocation-crl). |
-| `templates[]` | requis | `name` (template Windows), `role` (rôle CEL `cel/sign/<role>`), `scope` (`machine` défaut \| `user` \| `logon` \| `logonsid`). |
-| `auth` | `mtls` | Auth au serveur : `mtls` (certificat client), `kerberos` (SPNEGO — mode de l'autoenrollment machine Windows), `usernamePassword`. |
-| `clientCASecretRef` / `clientCAKey` | — / `ca.crt` | CA validant les certs clients en `mtls`. |
-| `kerberos.hostname` / `.manageDNS` | — / `true` | Pour `auth: kerberos` : FQDN atteint par les clients et hôte du SPN `HTTP/<hostname>`. L'opérateur provisionne le compte de service, le SPN, un Secret keytab et — sauf `manageDNS: false` — l'enregistrement DNS AD. |
-| `tls.issuerRef` | requis | Issuer cert-manager du certificat HTTPS du serveur. |
-| `serviceType` | `ClusterIP` | `ClusterIP`, `LoadBalancer` ou `NodePort`. Les membres Windows doivent atteindre le endpoint : exposez-le hors cluster. |
-| `publishCA` | `true` | Publie la CA émettrice dans NTAuth/root via une [`SambaTrustedCA`](/reference/trustedca/) managée. `false` pour ne pas la publier. |
-| `autoenroll` | `true` | Pose la GPO d'autoenrollment **machine** via une [`SambaGroupPolicy`](/reference/grouppolicy/) managée, liée à la racine du domaine. `false` pour ne pas la poser. |
-| `certValiditySeconds` | `0` (= 30 j) | Durée de vie des certificats émis ; pilote à la fois la policy CEP annoncée à Windows et le rôle CEL. |
-| `certRenewalSeconds` | — | Fenêtre de renouvellement anticipée (voir [Renouvellement](#renouvellement)). |
+| `domainRef` | required | Attachment domain (realm, DNS). |
+| `openbao.address` / `.mount` | required | OpenBao/Vault and the PKI mount (`pki`). |
+| `openbao.tokenSecretRef` | required | **Sign-only** token mounted at runtime (`cel/sign/<role>`). |
+| `openbao.provisionTokenSecretRef` | — | Token for provisioning the CEL roles, mounted only in the init. |
+| `openbao.revokeTokenSecretRef` | — | **Revocation** token (`update` on `<mount>/revoke`), mounted only in the Job of a [`SambaCertRevocation`](#revoke-a-certificate). Required only to revoke. |
+| `openbao.publicAddress` | — | OpenBao URL reachable by clients (LB), for the CDP (CRL) and the AIA/OCSP embedded in each certificate. The init also enables the CRL auto-rebuild. Without it, Windows deems the certificate "revocation unknown" and rejects the chain. See [Revocation](#revocation-crl). |
+| `templates[]` | required | `name` (Windows template), `role` (CEL role `cel/sign/<role>`), `scope` (`machine` default \| `user` \| `logon` \| `logonsid`). |
+| `auth` | `mtls` | Auth to the server: `mtls` (client certificate), `kerberos` (SPNEGO — the mode of Windows machine autoenrollment), `usernamePassword`. |
+| `clientCASecretRef` / `clientCAKey` | — / `ca.crt` | CA validating the client certs in `mtls`. |
+| `kerberos.hostname` / `.manageDNS` | — / `true` | For `auth: kerberos`: FQDN reached by clients and host of the SPN `HTTP/<hostname>`. The operator provisions the service account, the SPN, a keytab Secret and — unless `manageDNS: false` — the AD DNS record. |
+| `tls.issuerRef` | required | cert-manager issuer of the server's HTTPS certificate. |
+| `serviceType` | `ClusterIP` | `ClusterIP`, `LoadBalancer` or `NodePort`. Windows members must reach the endpoint: expose it outside the cluster. |
+| `publishCA` | `true` | Publishes the issuing CA into NTAuth/root via a managed [`SambaTrustedCA`](/reference/trustedca/). `false` to not publish it. |
+| `autoenroll` | `true` | Lays down the **machine** autoenrollment GPO via a managed [`SambaGroupPolicy`](/reference/grouppolicy/), linked to the domain root. `false` to not lay it down. |
+| `certValiditySeconds` | `0` (= 30 d) | Lifetime of the issued certificates; drives both the CEP policy advertised to Windows and the CEL role. |
+| `certRenewalSeconds` | — | Early renewal window (see [Renewal](#renewal)). |
 
-## Confiance TLS du point CEP
+## CEP TLS trust
 
-Le client d'autoenrollment contacte le CEP en **HTTPS** : il doit faire confiance à la CA qui signe le certificat TLS du serveur, c'est-à-dire celle de `spec.tls.issuerRef` — **distincte** de la CA d'émission OpenBao publiée par `publishCA`. Publiez cette CA dans le magasin racine des clients (un [`SambaTrustedCA`](/reference/trustedca/) avec `rootStore: true`) ; sinon le client ne peut pas établir la connexion et aucun certificat n'est émis, sans erreur visible côté serveur.
+The autoenrollment client reaches the CEP over **HTTPS**: it must trust the CA that signs the server's TLS certificate — the one of `spec.tls.issuerRef`, **distinct** from the OpenBao issuing CA published by `publishCA`. Publish that CA in the clients' root store (a [`SambaTrustedCA`](/reference/trustedca/) with `rootStore: true`); otherwise the client cannot connect and no certificate is issued, with no visible server-side error.
 
-## Statut
+## Status
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `cepEndpoint` | URL du service CEP (MS-XCEP) à enregistrer comme PolicyServer Windows. |
-| `cesEndpoint` | URL du service CES (MS-WSTEP) contre lequel les membres s'enrôlent. |
-| `caThumbprint` | SHA-256 de la CA émettrice publiée (si `publishCA`). |
-| `conditions` | `Ready` quand le endpoint sert. |
+| `cepEndpoint` | URL of the CEP service (MS-XCEP) to register as a Windows PolicyServer. |
+| `cesEndpoint` | URL of the CES service (MS-WSTEP) against which members enroll. |
+| `caThumbprint` | SHA-256 of the published issuing CA (if `publishCA`). |
+| `conditions` | `Ready` when the endpoint serves. |
 
-Avec `spec.autoenroll`, la GPO managée pointe les membres sur ces URL automatiquement.
+With `spec.autoenroll`, the managed GPO points members to these URLs automatically.
 
-## Templates : scope machine ou user
+## Templates: machine or user scope
 
-`spec.templates[].scope` détermine comment le certificat est nommé et ses usages :
+`spec.templates[].scope` determines how the certificate is named and its usages:
 
-| scope | Sujet (CN) | SAN | EKU | Pour |
+| scope | Subject (CN) | SAN | EKU | For |
 |---|---|---|---|---|
-| `machine` | FQDN machine (`host.realm`) | DNS = FQDN | ServerAuth + ClientAuth | ordinateurs |
-| `user` | sAMAccountName (`alice`) | otherName UPN (`alice@realm`) | ClientAuth seul | utilisateurs |
-| `logon` | sAMAccountName | otherName UPN | ClientAuth + Smart Card Logon | logon par cert (sans mapping fort) |
-| `logonsid` | sAMAccountName | otherName UPN | ClientAuth + Smart Card Logon | logon PKINIT — porte en plus le SID du compte |
+| `machine` | machine FQDN (`host.realm`) | DNS = FQDN | ServerAuth + ClientAuth | computers |
+| `user` | sAMAccountName (`alice`) | UPN otherName (`alice@realm`) | ClientAuth only | users |
+| `logon` | sAMAccountName | UPN otherName | ClientAuth + Smart Card Logon | certificate logon (without strong mapping) |
+| `logonsid` | sAMAccountName | UPN otherName | ClientAuth + Smart Card Logon | PKINIT logon — additionally carries the account SID |
 
-Le serveur nomme le certificat depuis l'identité Kerberos authentifiée du client, jamais depuis le CSR (le CSR d'autoenroll est sans sujet par design). Pour un scope `user`/`logon`/`logonsid`, il construit le SAN UPN (otherName `1.3.6.1.4.1.311.20.2.3`) à partir du ticket.
+The server names the certificate from the client's authenticated Kerberos identity, never from the CSR (the autoenroll CSR is subjectless by design). For a `user`/`logon`/`logonsid` scope, it builds the UPN SAN (otherName `1.3.6.1.4.1.311.20.2.3`) from the ticket.
 
-Pour `logonsid`, le serveur stampe en plus le **SID** du compte (extension `szOID-NTDS-CA-SECURITY-EXT`), tiré du PAC du ticket Kerberos : c'est le *strong certificate mapping* (KB5014754) qu'exige le [logon PKINIT](/reference/pkinit/). Un compte machine ne peut pas obtenir un certificat user/logon/logonsid, et inversement.
+For `logonsid`, the server additionally stamps the account **SID** (extension `szOID-NTDS-CA-SECURITY-EXT`), drawn from the Kerberos ticket's PAC: this is the *strong certificate mapping* (KB5014754) that [PKINIT logon](/reference/pkinit/) requires. A machine account cannot obtain a user/logon/logonsid certificate, and vice versa.
 
-Quand le contexte WSTEP ne porte pas le template, le serveur le lit dans le CSR (extension `311.20.2` = nom, ou `311.21.7` = OID), faute de quoi l'enrôlement retomberait sur le rôle par défaut (machine).
+When the WSTEP context does not carry the template, the server reads it from the CSR (extension `311.20.2` = name, or `311.21.7` = OID), failing which enrollment would fall back to the default role (machine).
 
-## Révocation (CRL)
+## Revocation (CRL)
 
-Windows vérifie la révocation de tout certificat de logon : s'il ne peut joindre une CRL, il juge la chaîne « révocation inconnue » (`CRYPT_E_NO_REVOCATION_CHECK`) et la rejette. CNDS câble les deux bouts dès que `openbao.publicAddress` est défini :
+Windows checks the revocation of any logon certificate: if it cannot reach a CRL, it deems the chain "revocation unknown" (`CRYPT_E_NO_REVOCATION_CHECK`) and rejects it. CNDS wires both ends as soon as `openbao.publicAddress` is set:
 
-- **CDP dans chaque certificat.** Les rôles CEL embarquent une extension *cRLDistributionPoints* pointant sur `<publicAddress>/v1/<mount>/crl`.
-- **AIA / OCSP dans chaque certificat.** Les rôles embarquent une extension *Authority Information Access* (`id-ad-ocsp`) pointant sur `<publicAddress>/v1/<mount>/ocsp` : le client vérifie la révocation par requête OCSP ponctuelle au lieu de télécharger toute la CRL. Le répondeur reflète une révocation immédiatement.
-- **CRL fraîche.** L'init active l'auto-rebuild de la CRL (`config/crl auto_rebuild=true`) : une CRL OpenBao expire à 72 h sans régénération, après quoi Windows la rejette comme périmée.
+- **CDP in each certificate.** The CEL roles embed a *cRLDistributionPoints* extension pointing to `<publicAddress>/v1/<mount>/crl`.
+- **AIA / OCSP in each certificate.** The roles embed an *Authority Information Access* extension (`id-ad-ocsp`) pointing to `<publicAddress>/v1/<mount>/ocsp`: the client checks revocation with a one-off OCSP request instead of downloading the whole CRL. The responder reflects a revocation immediately.
+- **Fresh CRL.** The init enables the CRL auto-rebuild (`config/crl auto_rebuild=true`): an OpenBao CRL expires after 72 h without regeneration, after which Windows rejects it as stale.
 
-Si le token de provision n'a pas `<mount>/config/*`, l'auto-rebuild est best-effort : l'init loggue un avertissement et continue (le CDP reste posé ; activez l'auto-rebuild hors-bande). Accordez `config/*` pour que l'opérateur le gère.
+If the provisioning token does not have `<mount>/config/*`, the auto-rebuild is best-effort: the init logs a warning and continues (the CDP stays set; enable the auto-rebuild out of band). Grant `config/*` so that the operator manages it.
 
-### Révoquer un certificat
+### Revoke a certificate
 
-Déclarez une `SambaCertRevocation` qui référence l'enrôlement et le numéro de série du certificat :
+Declare a `SambaCertRevocation` that references the enrollment and the certificate's serial number:
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -226,66 +226,66 @@ metadata:
   name: revoke-poste-vole
   namespace: ad
 spec:
-  enrollmentRef:  # le SambaCertEnrollment dont la PKI a émis le cert
+  enrollmentRef:  # the SambaCertEnrollment whose PKI issued the cert
     name: corp-enroll
-  serialNumber: "3f:2a:1c:..."         # série (forme colon-hex, cf. `bao list <mount>/certs`)
-  reason: "poste volé"                  # note d'audit (OpenBao ne prend pas de code de raison)
+  serialNumber: "3f:2a:1c:..."         # serial (colon-hex form, cf. `bao list <mount>/certs`)
+  reason: "stolen laptop"                  # audit note (OpenBao takes no reason code)
 ```
 
-L'opérateur ne parle jamais à OpenBao lui-même : il lance un Job court (image opérateur, mode `--revoke`) avec le token de révocation monté par le kubelet, qui appelle `<mount>/revoke`. OpenBao marque le certificat révoqué et, grâce à l'auto-rebuild, régénère la CRL que les clients voient via le CDP déjà embarqué. Aucune étape côté poste.
+The operator never talks to OpenBao itself: it launches a short Job (operator image, `--revoke` mode) with the revocation token mounted by the kubelet, which calls `<mount>/revoke`. OpenBao marks the certificate revoked and, thanks to the auto-rebuild, regenerates the CRL that clients see via the CDP already embedded. No step on the client side.
 
-- **Prérequis** : `spec.openbao.revokeTokenSecretRef` défini sur le `SambaCertEnrollment` (token avec `update` sur `<mount>/revoke`) et l'auto-rebuild actif.
-- **Statut** : `Ready=True` (raison `Revoked`) + `revocationTime` une fois révoqué.
-- **Permanent et immuable** : `enrollmentRef` et `serialNumber` sont figés à la création. La révocation est définitive côté CA ; supprimer la `SambaCertRevocation` n'annule pas la révocation (ça efface seulement l'enregistrement). Re-révoquer une série déjà révoquée est sans effet.
+- **Prerequisites**: `spec.openbao.revokeTokenSecretRef` set on the `SambaCertEnrollment` (token with `update` on `<mount>/revoke`) and the auto-rebuild active.
+- **Status**: `Ready=True` (reason `Revoked`) + `revocationTime` once revoked.
+- **Permanent and immutable**: `enrollmentRef` and `serialNumber` are frozen at creation. The revocation is final on the CA side; deleting the `SambaCertRevocation` does not undo the revocation (it only erases the record). Re-revoking an already-revoked serial has no effect.
 
 ## Autoenrollment (GPO)
 
-Avec `spec.autoenroll: true` (défaut), l'opérateur crée une `SambaGroupPolicy` managée (`<name>-autoenroll`) liée à la racine du domaine, dont le contenu registre :
+With `spec.autoenroll: true` (default), the operator creates a managed `SambaGroupPolicy` (`<name>-autoenroll`) linked to the domain root, whose registry content:
 
-- active l'autoenrollment machine (`...\Cryptography\AutoEnrollment\AEPolicy = 7`) ;
-- enregistre cet endpoint CEP comme PolicyServer Windows (`...\Cryptography\PolicyServers\{GUID}` : `URL`, `PolicyID`, `AuthFlags`, `Flags`). `AuthFlags` reflète `spec.auth` (ClientCertificate `0x8` pour mtls, Kerberos `0x2`, UsernamePassword `0x4`).
+- enables machine autoenrollment (`...\Cryptography\AutoEnrollment\AEPolicy = 7`);
+- registers this CEP endpoint as a Windows PolicyServer (`...\Cryptography\PolicyServers\{GUID}`: `URL`, `PolicyID`, `AuthFlags`, `Flags`). `AuthFlags` reflects `spec.auth` (ClientCertificate `0x8` for mtls, Kerberos `0x2`, UsernamePassword `0x4`).
 
-Les membres récupèrent la GPO (`gpupdate /force`) puis s'enrôlent automatiquement. Mettez `spec.autoenroll: false` pour ne pas poser la GPO.
+Members pull the GPO (`gpupdate /force`) then enroll automatically. Set `spec.autoenroll: false` to not lay down the GPO.
 
-`spec.autoenroll` pose l'autoenrollment **machine** (HKLM). Pour l'autoenrollment **utilisateur**, ajoutez une `SambaGroupPolicy` de classe USER (mêmes clés sous HKCU : `AEPolicy = 7` + le `PolicyServer` `{GUID}`), liée à la racine ou à l'OU des utilisateurs ; les certificats user s'enrôlent alors au logon.
+`spec.autoenroll` lays down **machine** autoenrollment (HKLM). For **user** autoenrollment, add a USER class `SambaGroupPolicy` (same keys under HKCU: `AEPolicy = 7` + the `PolicyServer` `{GUID}`), linked to the root or to the users' OU; the user certificates then enroll at logon.
 
-## Renouvellement
+## Renewal
 
-Le renouvellement est géré par le moteur d'autoenrollment de Windows, via deux tâches planifiées distinctes (`\Microsoft\Windows\CertificateServicesClient\`) :
+Renewal is handled by the Windows autoenrollment engine, via two distinct scheduled tasks (`\Microsoft\Windows\CertificateServicesClient\`):
 
-| Tâche | Contexte | Déclencheurs | Renouvelle |
+| Task | Context | Triggers | Renews |
 |---|---|---|---|
-| **SystemTask** | SYSTEM | boot + périodique (~horaire) | certificats machine — sans session |
-| **UserTask** | session interactive | logon + périodique + événements | certificats user — pendant que l'utilisateur est connecté |
+| **SystemTask** | SYSTEM | boot + periodic (~hourly) | machine certificates — without a session |
+| **UserTask** | interactive session | logon + periodic + events | user certificates — while the user is logged in |
 
-Quand le certificat atteint sa fenêtre de renouvellement — le plus tôt de 80 % de sa durée de vie, ou `spec.certRenewalSeconds` avant l'expiration — la tâche ré-émet un certificat frais (même sujet, nouveau numéro de série) via le serveur d'enrôlement, sans action manuelle. Le serveur étant sans état, un renouvellement suit exactement le même chemin qu'une émission.
+When the certificate reaches its renewal window — the earlier of 80% of its lifetime, or `spec.certRenewalSeconds` before expiry — the task re-issues a fresh certificate (same subject, new serial number) via the enrollment server, with no manual action. The server being stateless, a renewal follows exactly the same path as an issuance.
 
-Pour forcer un renouvellement : `certreq -enroll -q -cert <thumbprint> <Template>` (signé avec le certificat existant), ou `certutil [-user] -pulse` pour déclencher le moteur.
+To force a renewal: `certreq -enroll -q -cert <thumbprint> <Template>` (signed with the existing certificate), or `certutil [-user] -pulse` to trigger the engine.
 
-:::caution[Dépannage : `0x803d0005` / `KRB_AP_ERR_SKEW` à l'autoenrollment]
-Un échec `Access denied (0x803d0005 WS_E_ENDPOINT_ACCESS_DENIED)` avec, côté serveur, `SPNEGO validation error: … KRB_AP_ERR_SKEW` signale un décalage d'horloge Kerberos (> 5 min) entre le membre et le serveur. Mettez membres et nœuds du cluster à l'heure (le DC sert le NTP, cf. [`SambaDomain`](/reference/sambadomain/)). Un ticket obtenu pendant une dérive reste fautif après recalage : `klist purge` force un ticket frais. L'émission synchrone (`Get-Certificate`, `certreq … Renew`) passe dès que l'horloge est bonne ; l'autoenrollment asynchrone exige qu'elle tienne pendant tout le cycle du moteur.
+:::caution[Troubleshooting: `0x803d0005` / `KRB_AP_ERR_SKEW` at autoenrollment]
+A failure `Access denied (0x803d0005 WS_E_ENDPOINT_ACCESS_DENIED)` with, on the server side, `SPNEGO validation error: … KRB_AP_ERR_SKEW` signals a Kerberos clock skew (> 5 min) between the member and the server. Set members and cluster nodes to the right time (the DC serves NTP, cf. [`SambaDomain`](/reference/sambadomain/)). A ticket obtained during a drift stays faulty after the clock is corrected: `klist purge` forces a fresh ticket. Synchronous issuance (`Get-Certificate`, `certreq … Renew`) passes as soon as the clock is right; asynchronous autoenrollment requires it to hold throughout the engine's cycle.
 :::
 
-## Vérifier
+## Verify
 
-Depuis une machine du domaine (qui utilise le contrôleur comme serveur DNS et fait confiance à la CA TLS du CEP), déclenchez l'autoenrollment et vérifiez le certificat émis :
+From a domain machine (using the controller as its DNS server and trusting the CEP TLS CA), trigger autoenrollment and check the issued certificate:
 
 ```powershell
-gpupdate /force          # récupère la GPO d'autoenrollment
-certutil -pulse          # déclenche l'autoenrollment immédiatement
+gpupdate /force          # fetch the autoenrollment GPO
+certutil -pulse          # trigger autoenrollment now
 Get-ChildItem Cert:\LocalMachine\My | Format-List Subject, Issuer
-# Subject = CN=<machine>.<realm> ; Issuer = la CA racine de la PKI OpenBao
+# Subject = CN=<machine>.<realm> ; Issuer = the OpenBao PKI root CA
 ```
 
-Le certificat machine apparaît dans `LocalMachine\My`, chaîné à la CA racine OpenBao publiée. L'autoenrollment renouvelle automatiquement avant expiration.
+The machine certificate appears in `LocalMachine\My`, chained to the published OpenBao root CA. Autoenrollment renews automatically before expiry.
 
-Pour un certificat **utilisateur** (`scope: user`/`logon`/`logonsid`), l'enrôlement a lieu dans le contexte de l'utilisateur. Une demande directe au point CEP :
+For a **user** certificate (`scope: user`/`logon`/`logonsid`), enrollment happens in the user's context. A direct request to the CEP endpoint:
 
 ```powershell
 Get-Certificate -Template Logon `
   -Url https://ces.corp.example.org:8443/CEP/service.svc/CEP `
   -CertStoreLocation Cert:\CurrentUser\My
-# Status = Issued ; le certificat (EKU Client Authentication + Smart Card Logon) arrive dans CurrentUser\My
+# Status = Issued ; the certificate (EKU Client Authentication + Smart Card Logon) lands in CurrentUser\My
 ```
 
-Le compte doit porter un `userPrincipalName` (il devient le SAN UPN du certificat) ; les templates `logon`/`logonsid` ajoutent l'EKU *Smart Card Logon*, et `logonsid` y stampe le SID du compte — le prérequis du [logon PKINIT](/reference/pkinit/).
+The account must carry a `userPrincipalName` (it becomes the certificate's UPN SAN); the `logon`/`logonsid` templates add the *Smart Card Logon* EKU, and `logonsid` stamps the account SID — the prerequisite for [PKINIT logon](/reference/pkinit/).

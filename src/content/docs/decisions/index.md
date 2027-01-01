@@ -1,10 +1,10 @@
 ---
-title: "Décisions d'architecture (ADR)"
+title: "Architecture decisions (ADR)"
 ---
 
-Un **ADR** (*Architecture Decision Record*) consigne une décision d'architecture structurante : le **problème** posé, le **choix** retenu et ses **conséquences**. Chaque décision a sa propre page numérotée. Les ADR expliquent le *pourquoi* des choix de CNDS, là où le reste de la documentation décrit le *quoi* et le *comment*.
+An **ADR** (Architecture Decision Record) captures a structural architecture decision: the **problem**, the **choice** made and its **consequences**. Each decision has its own numbered page. ADRs explain the *why* behind CNDS's choices, where the rest of the documentation describes the *what* and the *how*.
 
-Une décision reste telle qu'elle a été prise ; un ADR plus récent peut en **remplacer** un plus ancien, mais les deux sont conservés — l'historique du raisonnement reste lisible.
+A decision stays as it was made; a newer ADR may **supersede** an older one, but both are kept — the history of the reasoning stays readable.
 
-- [0001 — Image DC : NTP signé MS-SNTP (bug #14757)](/decisions/0001-image-dc-mssntp-14757/)
-- [0002 — Multi-DC : réplicas complets et bascule FSMO maîtrisée](/decisions/0002-multi-dc/)
+- [0001 — DC image: signed MS-SNTP NTP (bug #14757)](/decisions/0001-image-dc-mssntp-14757/)
+- [0002 — Multi-DC: full replicas and safe FSMO handoff](/decisions/0002-multi-dc/)

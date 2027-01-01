@@ -1,12 +1,12 @@
 ---
-title: "Relation d'approbation (`SambaTrust`)"
+title: "Domain trust (`SambaTrust`)"
 ---
-
-:::note[Composant équivalent Microsoft]
-Les relations d'approbation Active Directory s'appuient sur Samba et la spécification publique `MS-ADTS`. `Active Directory` et `Windows` sont des marques de Microsoft. Voir la page [propriété intellectuelle et licences](/legal/).
+:::note[Microsoft-equivalent component]
+Active Directory trusts build on Samba and the public `MS-ADTS` specification. `Active Directory` and `Windows` are trademarks of Microsoft. See the [IP & licenses](/legal/).
 :::
 
-`SambaTrust` crée une **relation d'approbation (trust) Active Directory** entre un domaine local CNDS et un domaine **étranger** — une autre forêt CNDS, ou un AD Windows. Le domaine étranger se décrit comme pour un serveur de fichiers externe ou un RODC : realm, NetBIOS, DC joignables, et un Secret portant un compte autorisé à créer le trust.
+
+`SambaTrust` creates an **Active Directory trust** between a local CNDS domain and a **foreign** domain — another CNDS forest, or a Windows AD. The foreign domain is described as for an external file server or a RODC: realm, NetBIOS, reachable DCs, and a Secret with an account allowed to create the trust.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -16,23 +16,21 @@ metadata:
   namespace: samba-corp
 spec:
   domainRef:
-    name: corp                      # SambaDomain local (même namespace)
+    name: corp                      # local SambaDomain (same namespace)
   remote:
     realm: PARTNERS.EXAMPLE.ORG
     netbiosName: PARTNERS
-    dcAddresses: [10.1.0.10]         # DC inscriptibles du domaine distant
-    joinSecretRef:                   # compte Domain Admin du domaine distant, clés username/password
+    dcAddresses: [10.1.0.10]         # writable DCs of the remote domain
+    joinSecretRef:                   # Domain Admin of the remote domain, keys username/password
       name: partners-trust-admin
   type: external                     # external | forest
   direction: both                   # incoming | outgoing | both
   deletionPolicy: Delete             # Delete | Orphan
 ```
 
-## Prérequis DNS : forward conditionnel (automatique)
+## DNS prerequisite: conditional forwarding
 
-La création d'un trust — et l'authentification qui le traverse ensuite — exige que **chaque forêt résolve les enregistrements AD de l'autre**, dont la zone de localisation `_msdcs`, **sans boucle de forward**. Le DNS **interne** de Samba n'a qu'un forwarder global, ce qui crée une boucle quand deux domaines se renvoient mutuellement leurs requêtes. Le domaine local doit donc utiliser le backend **BIND9** (`spec.dns.backend: bind9`).
-
-L'opérateur **pose lui-même** le forward conditionnel vers le realm distant à partir de `spec.remote.dcAddresses`, puis recharge BIND9 **à chaud** (pas de redémarrage du DC). Vous n'avez rien à déclarer dans `spec.dns.conditionalForwarders` pour un trust : les adresses du domaine distant suffisent.
+Creating a trust — and the authentication that later crosses it — requires each forest to **resolve the other's AD records**, including the `_msdcs` locator zone, **without a forwarding loop**. Samba's **internal** DNS has only a global forwarder, which loops when two domains forward to each other. The local domain must therefore use the **BIND9** backend and declare a conditional forwarder to the remote realm:
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -43,42 +41,45 @@ metadata:
 spec:
   # ...
   dns:
-    backend: bind9        # requis ; le forward vers le realm distant est posé par l'opérateur
+    backend: bind9
+    conditionalForwarders:
+      - zone: partners.example.org
+        servers: [10.1.0.10]
 ```
 
-C'est ce que fait un DC Windows (conditional forwarders **sur le DC**). Voir [`SambaDomain.spec.dns`](/reference/sambadomain/). Le domaine distant doit résoudre symétriquement le realm local (il pose de même son forward depuis le `dcAddresses` de son propre `SambaTrust`) pour un trust `both` ou pour l'authentification entrante. Un `spec.dns.conditionalForwarders` déclaré à la main reste honoré et a la priorité : l'opérateur ne double pas une zone déjà présente.
+This is what a Windows DC does (conditional forwarders **on the DC**). See [`SambaDomain.spec.dns`](/reference/sambadomain/). The remote domain needs the symmetric conditional forwarder to the local realm for a `both` trust (or for inbound authentication).
 
-## Identifiants
+## Credentials
 
-`spec.remote.joinSecretRef` porte un compte du domaine **distant** autorisé à créer un trust (un Domain Admin de la racine de forêt distante), clés `username`/`password`. Il est passé à `samba-tool` par l'entrée standard (jamais en argument ni en variable d'environnement), sur le DC qui tient le contexte privilégié local (émulateur PDC). Supprimez le Secret une fois le trust établi.
+`spec.remote.joinSecretRef` carries an account of the **remote** domain allowed to create a trust (a Domain Admin of the remote forest root), keys `username`/`password`. It is passed to `samba-tool` over stdin (never on argv nor in the environment), on the DC that holds the local privileged context (the PDC emulator). Delete the Secret once the trust is established.
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef` | requis | `SambaDomain` local (même namespace) sur lequel le trust est créé. |
-| `remote` | requis | Domaine étranger approuvé : `realm`, `netbiosName`, `dcAddresses[]`, `joinSecretRef`. |
-| `type` | `external` | `external` (un seul domaine, filtrage SID par défaut) ou `forest` (trust de forêt à forêt, transitif, entre racines de forêt). |
-| `direction` | `both` | Sens du point de vue du domaine local : `incoming` (le distant nous approuve), `outgoing` (nous approuvons le distant), `both`. |
-| `deletionPolicy` | `Delete` | À la suppression de la ressource : `Delete` (`samba-tool domain trust delete`) ou `Orphan` (laisse le trust dans l'annuaire). |
+| `domainRef` | required | Local `SambaDomain` (same namespace) the trust is created on. |
+| `remote` | required | Trusted foreign domain: `realm`, `netbiosName`, `dcAddresses[]`, `joinSecretRef`. |
+| `type` | `external` | `external` (a single domain, SID-filtered by default) or `forest` (a transitive forest-to-forest trust between forest roots). |
+| `direction` | `both` | Direction from the local domain's point of view: `incoming` (the remote trusts us), `outgoing` (we trust the remote), `both`. |
+| `deletionPolicy` | `Delete` | On resource deletion: `Delete` (`samba-tool domain trust delete`) or `Orphan` (leave the trust in the directory). |
 
-## Statut
+## Status
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `trustedRealm` | Le realm distant approuvé (affichage). |
-| `conditions` | `Ready` quand le trust est établi. |
+| `trustedRealm` | The trusted remote realm (display). |
+| `conditions` | `Ready` when the trust is established. |
 
-## Vérifier
+## Verify
 
-Sur un DC du domaine local :
+On a DC of the local domain:
 
 ```console
 $ samba-tool domain trust list
 Type[External] Transitive[No]  Direction[BOTH]     Name[partners.example.org]
 ```
 
-Et, pour un `kinit` inter-realm (le local obtient un TGT du realm distant), que le forward conditionnel résout le DC distant :
+And, for an inter-realm `kinit` (the local domain gets a TGT from the remote realm), that the conditional forwarder resolves the remote DC:
 
 ```console
 $ kinit administrator@PARTNERS.EXAMPLE.ORG

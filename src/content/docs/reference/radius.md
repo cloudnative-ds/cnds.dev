@@ -2,7 +2,7 @@
 title: "SambaRadius (RADIUS / EAP-TLS)"
 ---
 
-`SambaRadius` déploie un serveur **FreeRADIUS** pour l'authentification réseau (802.1X / VPN) en **EAP-TLS** : les clients présentent un certificat émis par une CA de confiance. EAP-TLS ne requiert ni jointure de domaine, ni winbind, ni identifiants dans le pod, et n'utilise pas NTLM (compatible profil Hardened).
+`SambaRadius` deploys a **FreeRADIUS** server for network authentication (802.1X / VPN) over **EAP-TLS**: clients present a certificate issued by a trusted CA. EAP-TLS requires neither a domain join, nor winbind, nor credentials in the pod, and it does not use NTLM (compatible with the Hardened profile).
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -14,36 +14,36 @@ spec:
   domainRef:
     name: corp
   tls:
-    issuerRef:  # cert serveur (cert-manager / Vault / OpenBao)
+    issuerRef:  # server cert (cert-manager / Vault / OpenBao)
       name: corp-ca
       kind: Issuer
-  clientCASecretRef:  # CA validant les certs clients (clé ca.crt)
+  clientCASecretRef:  # CA that validates client certs (ca.crt key)
     name: client-ca
   clients:
     - name: switch-1
       subnet: 10.0.0.0/24
       secretRef:
         name: nas-switch-1
-  serviceType: LoadBalancer                    # exposer aux NAS externes
+  serviceType: LoadBalancer                    # expose to external NAS
 ```
 
-## Champs
+## Fields
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `domainRef` | Domaine de rattachement (contexte de realm). |
-| `tls.issuerRef` | Issuer cert-manager qui signe le certificat serveur EAP. |
-| `hibernation` | `true` met le Deployment à **zéro réplica** (Service et config gardés) ; retirer le champ le relance. Voir [Hibernation](/lifecycle/#hibernation). |
-| `clientCASecretRef` / `clientCAKey` | Secret portant la CA qui valide les certificats clients (clé `ca.crt` par défaut). Publiez cette même CA avec [`SambaTrustedCA`](/reference/trustedca/) pour que l'annuaire lui fasse confiance. |
-| `clients[]` | NAS autorisés : `name`, `subnet` (IP/CIDR), `secretRef` (secret partagé, clé `secret`). |
-| `serviceType` | `ClusterIP` (défaut), `LoadBalancer` ou `NodePort`. |
-| `methods[]` | Méthodes EAP activées. Défaut `[eap-tls]`. Valeurs : `eap-tls` (certificat, aucun join), `ttls-pap` (mot de passe validé par **Kerberos** dans le tunnel TLS — exige un join pour le keytab machine, compatible Hardened, sans NTLM), `peap-mschapv2` (mot de passe validé par **NTLM** — exige un join et lève `SecurityProfileWeakened` ; déconseillé, voir ci-dessous). |
-| `join` | Identifiants de jointure (requis dès qu'une méthode par mot de passe est activée : le serveur a besoin d'un keytab machine) : `secretRef`, `usernameKey` (défaut `Administrator`), `passwordKey` (défaut `password`). |
-| `scheduling` | Placement du pod RADIUS (optionnel) : `nodeSelector`, `affinity`, `tolerations`, `priorityClassName`. |
+| `domainRef` | Attachment domain (realm context). |
+| `tls.issuerRef` | cert-manager Issuer that signs the EAP server certificate. |
+| `hibernation` | `true` scales the Deployment to **zero replicas** (Service and config kept); dropping the field brings it back. See [Hibernation](/lifecycle/#hibernation). |
+| `clientCASecretRef` / `clientCAKey` | Secret holding the CA that validates client certificates (`ca.crt` key by default). Publish this same CA with [`SambaTrustedCA`](/reference/trustedca/) so the directory trusts it. |
+| `clients[]` | Authorized NAS: `name`, `subnet` (IP/CIDR), `secretRef` (shared secret, `secret` key). |
+| `serviceType` | `ClusterIP` (default), `LoadBalancer`, or `NodePort`. |
+| `methods[]` | Enabled EAP methods. Defaults to `[eap-tls]`. Values: `eap-tls` (certificate, no join), `ttls-pap` (password validated by **Kerberos** inside the TLS tunnel — requires a join for the machine keytab, Hardened-compatible, without NTLM), `peap-mschapv2` (password validated by **NTLM** — requires a join and raises `SecurityProfileWeakened`; discouraged, see below). |
+| `join` | Join credentials (required as soon as a password method is enabled: the server needs a machine keytab): `secretRef`, `usernameKey` (defaults to `Administrator`), `passwordKey` (defaults to `password`). |
+| `scheduling` | RADIUS pod placement (optional): `nodeSelector`, `affinity`, `tolerations`, `priorityClassName`. |
 
-Les secrets partagés des NAS et les identifiants de join sont montés dans le pod, qui assemble sa configuration localement. L'opérateur ne les lit jamais.
+The NAS shared secrets and the join credentials are mounted into the pod, which assembles its configuration locally. The operator never reads them.
 
-### Exemple — mot de passe par Kerberos (EAP-TTLS/PAP)
+### Example — password via Kerberos (EAP-TTLS/PAP)
 
 ```yaml
 spec:
@@ -53,9 +53,9 @@ spec:
     issuerRef:
       name: corp-ca
       kind: Issuer
-  methods: [eap-tls, ttls-pap]              # cert OU mot de passe
+  methods: [eap-tls, ttls-pap]              # cert OR password
   join:
-    secretRef:  # join one-shot → keytab machine
+    secretRef:  # one-shot join → machine keytab
       name: radius-join
   clients:
     - name: wifi-ap
@@ -65,40 +65,40 @@ spec:
   serviceType: LoadBalancer
 ```
 
-## Statut
+## Status
 
-`endpoint` (adresse du service, port 1812/udp), `conditions` (`Ready`).
+`endpoint` (service address, port 1812/udp), `conditions` (`Ready`).
 
-Les certificats clients sont émis par une CA externe (Vault/OpenBao via cert-manager), comme pour [PKINIT](/reference/pkinit/) : la même CA sert au login par certificat et à EAP-TLS.
+Client certificates are issued by an external CA (Vault/OpenBao through cert-manager), as for [PKINIT](/reference/pkinit/): the same CA serves both certificate logon and EAP-TLS.
 
-## Vérifier
+## Verify
 
-L'image RADIUS embarque `eapol_test` (wpa_supplicant), qui rejoue l'échange EAP d'un authentificateur 802.1X. Écrivez une configuration cliente, puis lancez `eapol_test` contre l'adresse du service (`status.endpoint`) avec le secret partagé d'un client déclaré.
+The RADIUS image ships `eapol_test` (wpa_supplicant), which replays the EAP exchange of an 802.1X authenticator. Write a client configuration, then run `eapol_test` against the service address (`status.endpoint`) with the shared secret of a declared client.
 
 ### EAP-TLS
 
-Le client présente un certificat qui chaîne à la CA de `clientCASecretRef`, et valide le certificat serveur avec la CA du domaine :
+The client presents a certificate that chains to the CA in `clientCASecretRef`, and validates the server certificate with the domain CA:
 
 ```ini
 network={
     key_mgmt=IEEE8021X
     eap=TLS
     identity="alice"
-    ca_cert="/chemin/server-ca.pem"
-    client_cert="/chemin/client.crt"
-    private_key="/chemin/client.key"
+    ca_cert="/path/server-ca.pem"
+    client_cert="/path/client.crt"
+    private_key="/path/client.key"
 }
 ```
 
 ```bash
-eapol_test -c eap-tls.conf -a <endpoint> -p 1812 -s <secret-partagé>
+eapol_test -c eap-tls.conf -a <endpoint> -p 1812 -s <shared-secret>
 ```
 
-La sortie se termine par `Access-Accept` puis `SUCCESS` : le serveur a accepté le certificat, sans jointure ni NTLM.
+The output ends with `Access-Accept` then `SUCCESS`: the server accepted the certificate, with no join and no NTLM.
 
 ### EAP-TTLS/PAP
 
-Le client envoie le mot de passe d'un utilisateur du domaine dans le tunnel TLS ; le serveur le valide par Kerberos.
+The client sends a domain user's password inside the TLS tunnel; the server validates it through Kerberos.
 
 ```ini
 network={
@@ -108,16 +108,16 @@ network={
     identity="alice"
     password="…"
     phase2="auth=PAP"
-    ca_cert="/chemin/server-ca.pem"
+    ca_cert="/path/server-ca.pem"
 }
 ```
 
-Un mot de passe valide donne `Access-Accept` ; un mot de passe erroné, `Access-Reject`.
+A valid password yields `Access-Accept`; a wrong password, `Access-Reject`.
 
-## Durcissement
+## Hardening
 
-Le pod tourne non-root (utilisateur `radiusd`, uid 95), toutes les capabilities retirées, système de fichiers racine en lecture seule ; la configuration est recopiée dans un volume `emptyDir` (`/run`).
+The pod runs non-root (user `radiusd`, uid 95), with all capabilities dropped and a read-only root filesystem; the configuration is copied into an `emptyDir` volume (`/run`).
 
-## PEAP-MSCHAPv2 — disponible mais déconseillé
+## PEAP-MSCHAPv2 — available but discouraged
 
-`peap-mschapv2` existe dans `methods[]` pour les NAS et clients qui ne savent faire que ça, mais il valide le mot de passe par **NTLM** : l'activer lève la condition `SecurityProfileWeakened` sur le domaine. Préférez `ttls-pap` (mot de passe validé par Kerberos dans le tunnel TLS), qui couvre le même besoin d'authentification par mot de passe sans NTLM et sans affaiblir le durcissement.
+`peap-mschapv2` exists in `methods[]` for NAS and clients that can do nothing else, but it validates the password through **NTLM**: enabling it raises the `SecurityProfileWeakened` condition on the domain. Prefer `ttls-pap` (password validated by Kerberos inside the TLS tunnel), which covers the same password-authentication need without NTLM and without weakening the hardening.

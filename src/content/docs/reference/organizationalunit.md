@@ -2,9 +2,9 @@
 title: "SambaOrganizationalUnit"
 ---
 
-Une **unité d'organisation** (OU) range les objets du domaine en arborescence. Un utilisateur ou un groupe se **place dans une OU** via son champ `ouRef` ; sans OU, ils tombent sous l'OU racine (`spec.directory.rootOU`, `cnds` par défaut). Mode `Managed`.
+An **organizational unit** (OU) arranges the domain's objects into a tree. A user or group is **placed in an OU** via its `ouRef` field; without one, they fall under the root OU (`spec.directory.rootOU`, `cnds` by default). `Managed` mode.
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -16,32 +16,32 @@ spec:
   domainRef:
     name: corp
   name: services
-  parentRef:            # facultatif : OU parente
+  parentRef:            # optional: parent OU
     name: infra
-  description: Comptes de service
+  description: Service accounts
   deletionPolicy: Delete
 ```
 
-DN obtenu : `OU=services,OU=infra,OU=cnds,DC=corp,DC=example,DC=org`.
+Resulting DN: `OU=services,OU=infra,OU=cnds,DC=corp,DC=example,DC=org`.
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef.name` | — | Le `SambaDomain` servi (même namespace). |
-| `name` | — | Nom de l'OU (`ou`). **Immuable.** |
-| `parentRef.name` | OU racine | `SambaOrganizationalUnit` parente. Absent = directement sous l'OU racine. **Immuable.** |
-| `description` | — | Description de l'OU (rétablie si déclarée). |
-| `deletionPolicy` | `Delete` | `Delete` supprime l'OU ; `Orphan` la laisse. |
+| `domainRef.name` | — | The served `SambaDomain` (same namespace). |
+| `name` | — | OU name (`ou`). **Immutable.** |
+| `parentRef.name` | root OU | Parent `SambaOrganizationalUnit`. Absent = directly under the root OU. **Immutable.** |
+| `description` | — | OU description (restored if declared). |
+| `deletionPolicy` | `Delete` | `Delete` removes the OU; `Orphan` leaves it. |
 
-## Comportement
+## Behavior
 
-Une OU **non vide** n'est **jamais supprimée** : la ressource passe `Ready=False`, raison `DeletionBlocked`, jusqu'à ce qu'elle soit vide (supprimez d'abord les objets qu'elle contient). Voir les [règles communes](/reference/directory/#règles-communes).
+A **non-empty** OU is **never deleted**: the resource goes `Ready=False`, reason `DeletionBlocked`, until it is empty (delete the objects it contains first). See the [common rules](/reference/directory/#common-rules).
 
 ## `status`
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `objectGUID` | GUID AD de l'OU — c'est par lui que la ressource retrouve son objet, jamais par le nom. |
-| `dn` | DN complet de l'OU. |
-| `conditions[]` | `Ready` et sa raison (`DeletionBlocked`, `DomainDetached`…). |
+| `objectGUID` | The OU's AD GUID — how the resource finds its object, never by name. |
+| `dn` | The OU's full DN. |
+| `conditions[]` | `Ready` and its reason (`DeletionBlocked`, `DomainDetached`…). |

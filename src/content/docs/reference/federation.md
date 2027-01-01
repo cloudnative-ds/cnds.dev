@@ -1,25 +1,23 @@
 ---
-title: "SambaFederation (adaptateur de fédération d'identité)"
+title: "SambaFederation (identity federation adapter)"
 ---
-
-:::note[Composant équivalent Microsoft]
-CNDS fournit une passerelle de fédération (couvrant des scénarios type AD FS) à partir de protocoles et d'implémentations ouverts, sans code ni rétro-ingénierie Microsoft. `Active Directory` et `AD FS` sont des marques de Microsoft. Voir la page [propriété intellectuelle et licences](/legal/).
+:::note[Microsoft-equivalent component]
+CNDS provides a federation gateway (covering AD FS-style scenarios) from open protocols and implementations, with no Microsoft code or reverse engineering. `Active Directory` and `AD FS` are trademarks of Microsoft. See the [IP & licenses](/legal/).
 :::
 
-`SambaFederation` consomme la sortie d'un [`SambaServiceAccount`](/reference/serviceaccount/) et la **rend** dans le format attendu par un consommateur (un pipeline GitOps, Crossplane, un script), pour fédérer un **IdP** (Keycloak…) sur le domaine Samba AD.
 
-Le `SambaServiceAccount` reste la primitive pure (compte, identifiants, keytab) ; `SambaFederation` ajoute la forme fédération. Il ne déploie ni ne configure jamais l'IdP et ne lit aucun Secret : il dérive les facts de connexion et **référence** le ou les Secrets du service account dans ce qu'il rend. L'IdP (Keycloak, OIDC/SAML) reste l'émetteur de jetons ; Samba AD en est la source d'identité.
+`SambaFederation` consumes the output of a [`SambaServiceAccount`](/reference/serviceaccount/) and **renders** it in the format a consumer expects (a GitOps pipeline, Crossplane, a script), to federate an **IdP** (Keycloak…) onto the Samba AD domain.
 
-![SambaServiceAccount (compte + keytab) → SambaFederation (rend la config de fédération) → IdP Keycloak → Samba AD en LDAP (recherche + bind) et Kerberos/SPNEGO (SSO, option).](/assets/federation-flow.svg)
+The `SambaServiceAccount` stays the pure primitive (account, credentials, keytab); `SambaFederation` adds the federation shape. It never deploys or configures the IdP and reads no Secret: it derives the connection facts and **references** the service account's Secret(s) in what it renders. The IdP (Keycloak, OIDC/SAML) remains the token issuer; Samba AD is its identity source.
 
-## Ce qu'un IdP parle à Samba AD
+## What an IdP speaks to Samba AD
 
-- **LDAP** (obligatoire) : recherche des utilisateurs, validation du mot de passe (bind), attributs et groupes.
-- **Kerberos / SPNEGO** (option SSO, par-dessus) : un navigateur joint au domaine présente un ticket, l'IdP le valide avec le **keytab**. Même avec Kerberos, l'IdP utilise LDAP pour les attributs.
+- **LDAP** (mandatory): searching users, validating the password (bind), attributes and groups.
+- **Kerberos / SPNEGO** (optional SSO, on top): a browser joined to the domain presents a ticket, the IdP validates it with the **keytab**. Even with Kerberos, the IdP uses LDAP for the attributes.
 
-## Exemple — target `crossplane`
+## Example — `crossplane` target
 
-Rend, dans un ConfigMap, une CR `UserFederation` du provider Crossplane `keycloak` prête à appliquer :
+Renders, in a ConfigMap, a `UserFederation` CR of the Crossplane `keycloak` provider ready to apply:
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -28,23 +26,23 @@ metadata:
   name: keycloak
   namespace: ad
 spec:
-  serviceAccountRef:  # consomme un SambaServiceAccount
+  serviceAccountRef:  # consumes a SambaServiceAccount
     name: kc-ldap
-  realm: production                       # realm Keycloak cible
-  # usersDN: ""                           # override, sinon le baseDN du SA
-  kerberos:                               # optionnel : SSO SPNEGO + DNS
+  realm: production                       # target Keycloak realm
+  # usersDN: ""                           # override, otherwise the SA's baseDN
+  kerberos:                               # optional: SPNEGO SSO + DNS
     serverPrincipal: HTTP/sso.corp.example.org
     dnsTarget: 10.0.0.50                  # → SambaDNSRecord A: sso → IdP
   target:
     type: crossplane
-    providerConfigRef: keycloak-corp      # ProviderConfig Crossplane keycloak
-    # outputName: ""                      # défaut: <name>-federation (ConfigMap)
-    # namespaced: false                   # true = API v2 namespacée (keycloak.m.crossplane.io)
-    # providerConfigKind: ProviderConfig  # ou ClusterProviderConfig (modèle namespacé)
-    # outputNamespace: ""                 # ns de la CR rendue (défaut : ns de la SambaFederation)
+    providerConfigRef: keycloak-corp      # Crossplane keycloak ProviderConfig
+    # outputName: ""                      # default: <name>-federation (ConfigMap)
+    # namespaced: false                   # true = namespaced v2 API (keycloak.m.crossplane.io)
+    # providerConfigKind: ProviderConfig  # or ClusterProviderConfig (namespaced model)
+    # outputNamespace: ""                 # ns of the rendered CR (default: ns of the SambaFederation)
 ```
 
-Le ConfigMap `keycloak-federation` contient `userfederation.yaml` :
+The `keycloak-federation` ConfigMap contains `userfederation.yaml`:
 
 ```yaml
 apiVersion: ldap.keycloak.crossplane.io/v1alpha1
@@ -64,18 +62,18 @@ spec:
     uuidLdapAttribute: objectGUID
     userObjectClasses: [person, organizationalPerson, user]
     editMode: READ_ONLY
-    # (si keytab) allowKerberosAuthentication: true, kerberosRealm, serverPrincipal, keyTab: …
+    # (if keytab) allowKerberosAuthentication: true, kerberosRealm, serverPrincipal, keyTab: …
   providerConfigRef:
     name: keycloak-corp
 ```
 
-Le mot de passe de bind n'est jamais copié : la CR **référence** le Secret du `SambaServiceAccount` (`bindCredentialSecretRef`) — c'est Crossplane qui le lit pour configurer Keycloak. Vous appliquez ce ConfigMap via votre GitOps ; CNDS ne touche pas Keycloak.
+The bind password is never copied: the CR **references** the `SambaServiceAccount`'s Secret (`bindCredentialSecretRef`) — it is Crossplane that reads it to configure Keycloak. You apply this ConfigMap via your GitOps; CNDS does not touch Keycloak.
 
-Pour le SSO, Keycloak lit le keytab depuis un chemin fichier : le bloc rendu pose `keyTab: /opt/keycloak/conf/kerberos/krb5.keytab` et rappelle de **monter** le Secret keytab du `SambaServiceAccount` (clé `krb5.keytab`) dans le pod Keycloak à ce chemin. C'est le seul élément qui est un déploiement, pas une valeur de CR.
+For SSO, Keycloak reads the keytab from a file path: the rendered block sets `keyTab: /opt/keycloak/conf/kerberos/krb5.keytab` and reminds you to **mount** the `SambaServiceAccount`'s keytab Secret (key `krb5.keytab`) into the Keycloak pod at that path. This is the only element that is a deployment, not a CR value.
 
-## Exemple — target `secret`
+## Example — `secret` target
 
-Rend un Secret générique de facts et pointeurs, consommable par n'importe quel script :
+Renders a generic Secret of facts and pointers, consumable by any script:
 
 ```yaml
 spec:
@@ -85,31 +83,31 @@ spec:
     type: secret
 ```
 
-| Clé | Contenu |
+| Key | Content |
 |---|---|
-| `url` | URL LDAP(S) dérivée |
-| `bindDN` | DN de bind dérivé |
-| `usersDN` | base de recherche (override ou baseDN) |
-| `realm` | realm Kerberos |
+| `url` | Derived LDAP(S) URL |
+| `bindDN` | Derived bind DN |
+| `usersDN` | Search base (override or baseDN) |
+| `realm` | Kerberos realm |
 | `vendor` | `ad` |
 | `bindUserAttr` | `sAMAccountName` |
-| `passwordSecret` | pointeur `<secret>#bindPassword` (le mot de passe reste dans le Secret du SA) |
-| `keytabSecret` | pointeur `<secret>#krb5.keytab` (si keytab) |
+| `passwordSecret` | pointer `<secret>#bindPassword` (the password stays in the SA's Secret) |
+| `keytabSecret` | pointer `<secret>#krb5.keytab` (if keytab) |
 
-## Le DNS du SSO
+## The SSO DNS
 
-Pour que SPNEGO fonctionne, le navigateur doit atteindre l'IdP au hostname du SPN (`HTTP/<host>`) et ce nom doit résoudre vers l'IdP. `spec.kerberos.dnsTarget` fait créer un [`SambaDNSRecord`](/reference/dnsrecord/) managé (`<host> A <dnsTarget>`) dans la zone AD — le seul lien SSO que ni l'IdP ni l'admin Keycloak ne fournissent. Le reste (Keycloak servi à ce hostname avec un certificat TLS, navigateur en Negotiate, horloge synchronisée) relève de l'infra et des GPO.
+For SPNEGO to work, the browser must reach the IdP at the SPN's hostname (`HTTP/<host>`) and that name must resolve to the IdP. `spec.kerberos.dnsTarget` makes a managed [`SambaDNSRecord`](/reference/dnsrecord/) be created (`<host> A <dnsTarget>`) in the AD zone — the only SSO link that neither the IdP nor the Keycloak admin provides. The rest (Keycloak served at that hostname with a TLS certificate, browser in Negotiate, synchronized clock) is up to the infrastructure and the GPOs.
 
-## Durcissement DC et simple bind
+## DC hardening and simple bind
 
-Le profil `Hardened` pose `ntlm auth = disabled`, ce qui **bloque tout simple bind** : Samba valide le mot de passe d'un simple bind via NTLM (erreur `LDAP 49 / data 418 = NTLM_BLOCKED`). Or Keycloak et les IdP bindent le compte de service **en simple bind** (`authType` = `none`/`simple`, pas de GSSAPI — [keycloak#43729](https://github.com/keycloak/keycloak/issues/43729)). Deux voies :
+The `Hardened` profile sets `ntlm auth = disabled`, which **blocks every simple bind**: Samba validates a simple bind's password via NTLM (error `LDAP 49 / data 418 = NTLM_BLOCKED`). But Keycloak and IdPs bind the service account with a **simple bind** (`authType` = `none`/`simple`, no GSSAPI — [keycloak#43729](https://github.com/keycloak/keycloak/issues/43729)). Two paths:
 
-- **Strict (défaut, zéro NTLM)** : l'IdP fédère à travers la **passerelle managée** `spec.gateway` (ci-dessous). Il s'y connecte en simple bind local et la passerelle porte tout en GSSAPI / AS-REQ vers Samba. `require strong auth = yes` n'est pas un obstacle : la couche de sécurité GSSAPI le satisfait sur le 389, sans TLS.
-- **Compatible (opt-in, visible)** : rester en `Hardened` avec `spec.security.overrides: {ntlm auth: ntlmv2-only}` → le simple bind refonctionne, l'override est flaggé `SecurityProfileWeakened`, le reste du durcissement tient. NTLMv2 et le hash NT reviennent.
+- **Strict (default, zero NTLM)**: the IdP federates through the **managed gateway** `spec.gateway` (below). It connects to it with a local simple bind and the gateway carries everything in GSSAPI / AS-REQ to Samba. `require strong auth = yes` is not an obstacle: the GSSAPI security layer satisfies it on 389, without TLS.
+- **Compatible (opt-in, visible)**: stay in `Hardened` with `spec.security.overrides: {ntlm auth: ntlmv2-only}` → the simple bind works again, the override is flagged `SecurityProfileWeakened`, the rest of the hardening holds. NTLMv2 and the NT hash come back.
 
-## Passerelle managée (`spec.gateway`)
+## Managed gateway (`spec.gateway`)
 
-`spec.gateway.enabled: true` fait déployer par l'opérateur une passerelle LDAP→GSSAPI entre l'IdP et Samba. L'IdP se connecte à **elle** (plus à Samba directement), et la sortie rendue (`secret`/`crossplane`) pointe vers la passerelle et une **cred locale générée** au lieu du mot de passe AD. C'est ce qui fait fonctionner la fédération contre un DC `Hardened` sans rien affaiblir.
+`spec.gateway.enabled: true` makes the operator deploy an LDAP→GSSAPI gateway between the IdP and Samba. The IdP connects to **it** (no longer to Samba directly), and the rendered output (`secret`/`crossplane`) points to the gateway and a **generated local credential** instead of the AD password. This is what makes federation work against a `Hardened` DC without weakening anything.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -121,8 +119,8 @@ spec:
   domainRef:
     name: corp
   sAMAccountName: fedgw
-  servicePrincipalNames: [ldap/fedgw.corp.example.org]   # SPN requis pour l'anti-usurpation KDC
-  keytabSecretName: fedgw-keytab                            # keytab requis (inclut le principal du compte)
+  servicePrincipalNames: [ldap/fedgw.corp.example.org]   # SPN required for KDC anti-impersonation
+  keytabSecretName: fedgw-keytab                            # keytab required (includes the account's principal)
   secretName: fedgw-conn
 ---
 apiVersion: cnds.dev/v1alpha1
@@ -135,41 +133,41 @@ spec:
     name: fedgw
   gateway:
     enabled: true
-    tls:  # REQUIS : émetteur du cert LDAPS du front
+    tls:  # REQUIRED: issuer of the front's LDAPS cert
       issuerRef:
         name: corp-ca
         kind: Issuer
-    # image: …            # défaut: image ldap-proxy de l'opérateur
-    # serviceType: ClusterIP   # seul ClusterIP accepté (voir ci-dessous)
+    # image: …            # default: the operator's ldap-proxy image
+    # serviceType: ClusterIP   # only ClusterIP accepted (see below)
     # scheduling: {…}     # nodeSelector/affinity/tolerations/priorityClassName
-  target:  # ou crossplane
+  target:  # or crossplane
     type: secret
 ```
 
-Le front de la passerelle sert **LDAPS uniquement** : plus d'écoute en clair, pas de StartTLS, donc l'IdP ne peut pas binder avant le handshake. `spec.gateway.tls.issuerRef` est requis — l'opérateur rend un `Certificate` cert-manager pour le DNS du Service de la passerelle (SAN `<domaine>-fedgw-<nom>.<ns>.svc`), monté dans le pod. L'IdP doit truster la CA de cet émetteur (via `spec.caTrustInjection`, ci-dessous). Le certificat est rechargé à chaque handshake : un renouvellement cert-manager est servi sans recréer le pod. `serviceType` n'accepte que `ClusterIP` : le TLS couvre la confidentialité, mais un endpoint hors cluster reste un oracle à mot de passe (chaque bind déclenche un AS-REQ Kerberos pour l'utilisateur nommé → test de mots de passe, verrouillage de comptes).
+The gateway's front serves **LDAPS only**: no cleartext listener, no StartTLS, so the IdP cannot bind before the handshake. `spec.gateway.tls.issuerRef` is required — the operator renders a cert-manager `Certificate` for the gateway's Service DNS (SAN `<domain>-fedgw-<name>.<ns>.svc`), mounted in the pod. The IdP must trust that issuer's CA (via `spec.caTrustInjection`, below). The certificate is reloaded at each handshake: a cert-manager renewal is served without recreating the pod. `serviceType` accepts only `ClusterIP`: TLS covers confidentiality, but an endpoint outside the cluster remains a password oracle (each bind triggers a Kerberos AS-REQ for the named user → password probing, account lockout).
 
-Objets rendus (`<domaine>-fedgw-<nom>`, owner-ref sur la `SambaFederation`) :
+Rendered objects (`<domain>-fedgw-<name>`, owner-ref on the `SambaFederation`):
 
-- un **Deployment** = `slapd` (OpenLDAP `back-ldap`, recherche proxifiée en SASL/GSSAPI sur le 389, en écoute localhost) + un **front Go** (`:3389`) qui relaie la recherche au `slapd` local et valide les binds utilisateur par **AS-REQ Kerberos** (le mot de passe est éprouvé par le KDC en pré-auth, jamais relayé en simple bind), avec anti-usurpation du KDC (ticket du SPN du compte déchiffré avec le keytab) ;
-- un **Service** `:3389` en **LDAPS** (l'adresse où l'IdP se connecte) et le **`Certificate`** cert-manager du front ;
-- une **ConfigMap** (`slapd.conf` + `krb5.conf`) ;
-- un **Secret** de bind local (`password`, généré une fois) — la cred que l'IdP présente à la passerelle, sans rapport avec AD.
+- a **Deployment** = `slapd` (OpenLDAP `back-ldap`, search proxied in SASL/GSSAPI on 389, listening on localhost) + a **Go front** (`:3389`) that relays the search to the local `slapd` and validates user binds by **Kerberos AS-REQ** (the password is proven by the KDC in pre-auth, never relayed as a simple bind), with KDC anti-impersonation (the account's SPN ticket decrypted with the keytab);
+- a **Service** `:3389` in **LDAPS** (the address the IdP connects to) and the front's cert-manager **`Certificate`**;
+- a **ConfigMap** (`slapd.conf` + `krb5.conf`);
+- a local bind **Secret** (`password`, generated once) — the credential the IdP presents to the gateway, unrelated to AD.
 
-La sortie rendue pointe alors `url` → `ldaps://` du Service de la passerelle, `bindDN` → `cn=<nom>-gw,<baseDN>` (DN local, pas un compte AD), `passwordSecret` → le Secret de bind local, et `keytabSecret` vide : l'IdP n'a besoin ni du mot de passe AD ni d'un keytab — le login passe par l'AS-REQ de la passerelle. Côté IdP : un simple bind en lecture seule, aucune configuration Kerberos.
+The rendered output then points `url` → `ldaps://` of the gateway's Service, `bindDN` → `cn=<name>-gw,<baseDN>` (local DN, not an AD account), `passwordSecret` → the local bind Secret, and `keytabSecret` empty: the IdP needs neither the AD password nor a keytab — login goes through the gateway's AS-REQ. On the IdP side: a read-only simple bind, no Kerberos configuration.
 
-Prérequis sur le `SambaServiceAccount` : `keytabSecretName` (le keytab monté par la passerelle) et au moins un `servicePrincipalNames` (le SPN vérifié pour l'anti-usurpation). Le keytab exporté inclut toujours le principal du compte (`<compte>@REALM`), pas seulement les SPN — la passerelle s'authentifie en tant que compte (bind client GSSAPI) et déchiffre le ticket de son SPN.
+Prerequisites on the `SambaServiceAccount`: `keytabSecretName` (the keytab mounted by the gateway) and at least one `servicePrincipalNames` (the SPN verified for anti-impersonation). The exported keytab always includes the account's principal (`<account>@REALM`), not only the SPNs — the gateway authenticates as the account (GSSAPI client bind) and decrypts the ticket of its SPN.
 
-`spec.hibernation: true` met le Deployment de la passerelle à **zéro réplica** (Service, certificat et config gardés) ; retirer le champ la relance. La fédération sans passerelle (bind direct, sans pod) n'est pas concernée. Voir [Hibernation](/lifecycle/#hibernation).
+`spec.hibernation: true` scales the gateway Deployment to **zero replicas** (Service, certificate and config kept); dropping the field brings it back. Gateway-less federation (direct bind, no pod) is unaffected. See [Hibernation](/lifecycle/#hibernation).
 
-## Vérifier
+## Verify
 
-Une fois l'IdP configuré avec les facts rendus (`url`, `bindDN`, `usersDN`, `passwordSecret`), un utilisateur du domaine s'authentifie **à travers l'IdP** : l'IdP binde la passerelle en simple bind, qui éprouve le mot de passe par **AS-REQ Kerberos** au KDC — jamais par NTLM. Une connexion réussie émet un jeton (OIDC/SAML) portant les attributs synchronisés depuis l'annuaire (`mail`, `displayName`…) ; un mot de passe erroné est rejeté par le KDC.
+Once the IdP is configured with the rendered facts (`url`, `bindDN`, `usersDN`, `passwordSecret`), a domain user authenticates **through the IdP**: the IdP binds to the gateway with a simple bind, which proves the password with a **Kerberos AS-REQ** to the KDC — never over NTLM. A successful login issues a token (OIDC/SAML) carrying the attributes synced from the directory (`mail`, `displayName`…); a wrong password is rejected by the KDC.
 
-La chaîne vaut pour tout consommateur **en aval** de l'IdP : un fournisseur d'identité externe — un User Pool cloud, par exemple — qui fédère l'IdP voit à son tour l'utilisateur du domaine, attributs compris.
+The chain holds for any consumer **downstream** of the IdP: an external identity provider — a cloud User Pool, say — that federates the IdP in turn sees the domain user, attributes included.
 
 ## CA trust (render-only)
 
-Pour que le bind LDAPS valide, l'IdP doit truster la CA qui signe le certificat servi : celle du DC en connexion directe, ou — avec une passerelle — celle de l'émetteur `spec.gateway.tls.issuerRef`. `spec.caTrustInjection` (opt-in) fait **rendre** par l'opérateur — jamais appliquer — deux clés supplémentaires dans le ConfigMap de sortie (target `crossplane`) ; pointez `caBundleConfigMap` sur la CA correspondante :
+For the LDAPS bind to validate, the IdP must trust the CA that signs the served certificate: the DC's in a direct connection, or — with a gateway — the one of the issuer `spec.gateway.tls.issuerRef`. `spec.caTrustInjection` (opt-in) makes the operator **render** — never apply — two extra keys in the output ConfigMap (`crossplane` target); point `caBundleConfigMap` at the matching CA:
 
 ```yaml
 spec:
@@ -177,28 +175,28 @@ spec:
     name: kc-ldap
   caTrustInjection:
     enabled: true
-    keycloakRef:  # cible du fragment (jamais patché)
+    keycloakRef:  # target of the fragment (never patched)
       name: keycloak
       namespace: keycloak
-    caBundleConfigMap:  # ConfigMap dans le ns de CETTE SambaFederation
+    caBundleConfigMap:  # ConfigMap in the ns of THIS SambaFederation
       name: dc-ca-source
-      key: ca.crt         # optionnel, défaut ca.crt
+      key: ca.crt         # optional, defaults to ca.crt
   target:
     type: crossplane
     namespaced: true
     providerConfigRef: keycloak-escrire
 ```
 
-- `trust-bundle.yaml` : un Bundle trust-manager avec la CA en `inLine` (ciblant un Secret dans le ns Keycloak — l'opérateur Keycloak 26 veut un Secret, pas un ConfigMap) ;
-- `truststores-patch.yaml` : le fragment `spec.truststores` à ajouter au CR Keycloak.
+- `trust-bundle.yaml`: a trust-manager Bundle with the CA in `inLine` (targeting a Secret in the Keycloak ns — the Keycloak 26 operator wants a Secret, not a ConfigMap);
+- `truststores-patch.yaml`: the `spec.truststores` fragment to add to the Keycloak CR.
 
-:::caution[Truststore de prod : pas de CA de test]
-Le truststore d'un Keycloak sert **toutes** ses connexions sortantes (LDAP, SMTP, courtage). N'y mettez jamais une CA de test : sa clé compromise permettrait d'usurper n'importe lequel de ces services. Pour la passerelle, utilisez un émetteur dédié dont la clé est gardée comme un secret de prod, ou un Keycloak de test pour les essais.
+:::caution[Production truststore: no test CA]
+A Keycloak's truststore serves **all** its outbound connections (LDAP, SMTP, brokering). Never put a test CA in it: its compromised key would allow impersonating any of those services. For the gateway, use a dedicated issuer whose key is guarded like a production secret, or a test Keycloak for trials.
 :::
 
-L'opérateur lit la CA depuis un ConfigMap de **votre** namespace (matière publique, pas un Secret) et n'écrit rien dans le ns de l'IdP ni ne patche son CR. Vous appliquez le Bundle (trust-manager le propage) et le fragment.
+The operator reads the CA from a ConfigMap in **your** namespace (public material, not a Secret) and writes nothing into the IdP's ns nor patches its CR. You apply the Bundle (trust-manager propagates it) and the fragment.
 
-## Sécurité
+## Security
 
-- L'opérateur ne lit aucun Secret : il dérive les facts et référence le Secret du service account ; le Secret de bind de la passerelle est créé en *create-once* (jamais relu). Le Secret de connexion rendu (target `secret`) est en revanche **migré** quand l'URL change : n'ayant pas `update` sur les Secrets, l'opérateur le supprime et le recrée quand `status.connectionURL` ne correspond plus — une fédération `ldap://` existante passe ainsi à `ldaps://` (une seule recréation, stable ensuite). RBAC : `configmaps` (CRUD), `services`/`deployments`/`certificates` (CRUD, pour la passerelle managée), `secrets` (`create`/`delete` seulement).
-- Il n'applique jamais la CR d'un autre opérateur, ni ne la patche : il **rend** (UserFederation, Bundle CA, fragment truststores), vous appliquez (Crossplane/GitOps). Aucun couplage, aucune écriture dans le ns de l'IdP.
+- The operator reads no Secret: it derives the facts and references the service account's Secret; the gateway's bind Secret is created *create-once* (never re-read). The rendered connection Secret (`secret` target), however, is **migrated** when the URL changes: as it has no `update` on Secrets, the operator deletes and recreates it when `status.connectionURL` no longer matches — an existing `ldap://` federation thus moves to `ldaps://` (a single recreation, stable afterwards). RBAC: `configmaps` (CRUD), `services`/`deployments`/`certificates` (CRUD, for the managed gateway), `secrets` (`create`/`delete` only).
+- It never applies another operator's CR, nor patches it: it **renders** (UserFederation, CA Bundle, truststores fragment), you apply (Crossplane/GitOps). No coupling, no write into the IdP's ns.

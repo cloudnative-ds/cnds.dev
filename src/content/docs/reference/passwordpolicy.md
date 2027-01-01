@@ -2,15 +2,15 @@
 title: "SambaPasswordPolicy"
 ---
 
-`SambaPasswordPolicy` crée un **Password Settings Object (PSO)** : une politique de mot de passe et de verrouillage **par utilisateur ou groupe** qui **surcharge** la politique par défaut du domaine ([`SambaDomain.spec.passwordPolicy`](/reference/sambadomain/#politique-de-mot-de-passe)). Mode `Managed`.
+`SambaPasswordPolicy` creates a **Password Settings Object (PSO)**: a **per-user or per-group** password and lockout policy that **overrides** the domain default ([`SambaDomain.spec.passwordPolicy`](/reference/sambadomain/#password-policy)). `Managed` mode.
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
 kind: SambaPasswordPolicy
 metadata:
-  name: admins-stricte
+  name: admins-strict
   namespace: ad
 spec:
   domainRef:
@@ -29,23 +29,23 @@ spec:
   deletionPolicy: Delete
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef.name` | — | Le `SambaDomain` servi (même namespace). |
-| `precedence` | — | Priorité : quand plusieurs PSO (ou un PSO et le défaut du domaine) s'appliquent au même compte, celui de **précédence la plus basse** l'emporte. |
-| `policy` | — | Les mêmes champs que [`SambaDomain.spec.passwordPolicy`](/reference/sambadomain/#politique-de-mot-de-passe) (`minLength`, `complexity`, `maxAgeDays`, `minAgeDays`, `historyLength`, `lockoutThreshold`, `lockoutDurationMinutes`, `lockoutResetMinutes`). Un champ non posé prend la valeur **courante du domaine** à la création (un PSO porte toujours des valeurs concrètes, pas d'héritage dynamique). |
-| `appliesTo[]` | — | Réfs `{kind, name}` (`SambaUser`/`SambaGroup`, même namespace/domaine) gouvernées. **Au moins une.** L'ensemble est **imposé** : une cible liée hors-bande est déliée. Le PSO attend qu'une réf soit `Ready`. |
-| `deletionPolicy` | `Delete` | `Delete` supprime le PSO ; `Orphan` le laisse. |
+| `domainRef.name` | — | The served `SambaDomain` (same namespace). |
+| `precedence` | — | Priority: when several PSOs (or a PSO and the domain default) apply to the same account, the one with the **lowest precedence** wins. |
+| `policy` | — | The same fields as [`SambaDomain.spec.passwordPolicy`](/reference/sambadomain/#password-policy) (`minLength`, `complexity`, `maxAgeDays`, `minAgeDays`, `historyLength`, `lockoutThreshold`, `lockoutDurationMinutes`, `lockoutResetMinutes`). An unset field takes the domain's **current value** at creation (a PSO always carries concrete values, no dynamic inheritance). |
+| `appliesTo[]` | — | `{kind, name}` refs (`SambaUser`/`SambaGroup`, same namespace/domain) governed. **At least one.** The set is **enforced**: a target bound out-of-band is unbound. The PSO waits for a ref to be `Ready`. |
+| `deletionPolicy` | `Delete` | `Delete` removes the PSO; `Orphan` leaves it. |
 
-## Comportement
+## Behavior
 
-L'agent (**PDC** uniquement) applique via `samba-tool domain passwordsettings pso` : il lit l'existant et n'écrit que les différences (pas d'écriture inutile à chaque boucle). En mode `Detached`, la ressource reste `Ready=False` (raison `DomainDetached`). Voir les [règles communes](/reference/directory/#règles-communes).
+The agent (**PDC** only) applies it via `samba-tool domain passwordsettings pso`: it reads the current state and writes only the differences (no needless write on each loop). In `Detached` mode the resource stays `Ready=False` (reason `DomainDetached`). See the [common rules](/reference/directory/#common-rules).
 
 ## `status`
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `appliedTo[]` | Les comptes effectivement liés au PSO. |
-| `conditions[]` | `Ready` et sa raison (`ReferenceNotReady`, `DomainDetached`…). |
+| `appliedTo[]` | The accounts actually bound to the PSO. |
+| `conditions[]` | `Ready` and its reason (`ReferenceNotReady`, `DomainDetached`…). |

@@ -2,11 +2,11 @@
 title: "SambaComputer"
 ---
 
-`SambaComputer` (`cnds.dev/v1alpha1`, nom court `scomp`) déclare un **compte machine** et fait émettre par l'agent du contrôleur un **blob Offline Domain Join (ODJ)** dans un Secret, pour qu'une machine rejoigne le domaine **hors-ligne** — premier démarrage d'une VM, image dorée, air-gap — sans identifiant interactif et sans NTLM. Mode **Managed** uniquement.
+`SambaComputer` (`cnds.dev/v1alpha1`, short name `scomp`) declares a **computer (machine) account** and has the controller's agent emit an **Offline Domain Join (ODJ) blob** into a Secret, so a machine can join the domain **offline** — a VM's first boot, a golden image, an air-gap — without an interactive credential and without NTLM. `Managed` mode only.
 
-Pour un poste unitaire avec accès réseau, préférez le [join en ligne Kerberos](/join-windows/) : la machine se joint elle-même, sans rien pré-provisionner. `SambaComputer` cible le provisioning **hors-ligne** et **de masse**.
+For a single workstation with network access, prefer the [online Kerberos join](/join-windows/): the machine joins itself, with nothing to pre-provision. `SambaComputer` targets **offline** and **bulk** provisioning.
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -17,60 +17,60 @@ metadata:
 spec:
   domainRef:
     name: corp
-  name: POSTE01                 # nom NetBIOS de la machine
+  name: POSTE01                 # machine NetBIOS name
   ouRef:
-    name: workstations          # facultatif : OU où créer le compte
+    name: workstations          # optional: OU to create the account in
   odjBlobSecretName: poste01-odj
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef` | requis | Le `SambaDomain` (Managed) cible. |
-| `name` | requis | Nom NetBIOS de la machine (≤15 caractères), immuable. Le compte est `NAME$`, le dNSHostName `name.<zone>`. |
-| `ouRef` | — | `SambaOrganizationalUnit` où créer le compte machine ; absent, il va sous l'OU racine managée. Liez-y des GPO pour qu'elles s'appliquent à la machine. |
-| `odjBlobSecretName` | requis | Secret où l'agent écrit le blob ODJ (clé `odj.blob`). L'agent l'écrit par delete+create et pose lui-même l'owner-reference ; l'opérateur ne le lit jamais. |
-| `deletionPolicy` | `Delete` | `Delete` supprime le compte machine à la suppression de la ressource ; `Orphan` le laisse. |
+| `domainRef` | required | The target `SambaDomain` (Managed). |
+| `name` | required | Machine NetBIOS name (≤15 characters), immutable. The account is `NAME$`, the dNSHostName `name.<zone>`. |
+| `ouRef` | — | `SambaOrganizationalUnit` to create the computer account in; absent, it goes under the managed root OU. Link GPOs to that OU to have them apply to the machine. |
+| `odjBlobSecretName` | required | Secret the agent writes the ODJ blob into (key `odj.blob`). The agent writes it by delete+create and stamps the owner reference itself; the operator never reads it. |
+| `deletionPolicy` | `Delete` | `Delete` removes the computer account when the resource is deleted; `Orphan` leaves it in place. |
 
-## Statut
+## Status
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `netbiosName` | Nom NetBIOS / sAMAccountName du compte (`NAME$`). |
-| `blobSecretRef` | Secret portant le blob ODJ, une fois écrit. |
-| `objectGUID` / `dn` | Identité annuaire du compte machine. |
-| `conditions` | `Ready` quand le compte et le blob sont provisionnés. |
+| `netbiosName` | The account's NetBIOS / sAMAccountName (`NAME$`). |
+| `blobSecretRef` | The Secret carrying the ODJ blob, once written. |
+| `objectGUID` / `dn` | Directory identity of the computer account. |
+| `conditions` | `Ready` when the account and the blob are provisioned. |
 
-## Consommer le blob (VM Windows)
+## Consuming the blob (Windows VM)
 
-Le Secret porte le blob ODJ (clé `odj.blob`). Côté Windows il s'applique au **provisioning**, pas par un simple montage de fichier :
+The Secret carries the ODJ blob (key `odj.blob`). On Windows it is applied at **provisioning**, not through a plain file mount:
 
-- **VM KubeVirt** : exposez le Secret en volume `sysprep` ou `cloudInitConfigDrive` ; un script de premier démarrage (cloudbase-init) exécute `djoin /requestODJ /loadfile <blob> /windowspath C:\Windows /localos`, ou le réglage *OfflineDomainJoin* de l'unattend l'applique.
-- Au redémarrage, la machine monte son canal sécurisé en Kerberos.
+- **KubeVirt VM**: surface the Secret as a `sysprep` or `cloudInitConfigDrive` volume; a first-boot script (cloudbase-init) runs `djoin /requestODJ /loadfile <blob> /windowspath C:\Windows /localos`, or the unattend *OfflineDomainJoin* setting applies it.
+- On reboot, the machine brings up its secure channel over Kerberos.
 
-## Vérifier
+## Verify
 
-Après le premier démarrage, la machine est jointe **hors-ligne** : elle n'a pas encore contacté le contrôleur. Le canal sécurisé s'établit au **premier contact** avec le domaine — la machine doit utiliser le contrôleur comme serveur DNS. Vérifiez depuis la machine :
+After first boot the machine is joined **offline**: it has not yet contacted the controller. The secure channel comes up on the **first contact** with the domain — the machine must use the controller as its DNS server. Check from the machine:
 
 ```powershell
 nltest /sc_verify:corp.example.org   # Trust Verification Status = NERR_Success
 Test-ComputerSecureChannel           # True
 ```
 
-Le canal, comme tout le reste (`gpupdate`, accès SYSVOL, tickets `klist`), passe par **Kerberos — jamais NTLM**, donc fonctionne contre un domaine `Hardened`. Si `Test-ComputerSecureChannel` renvoie `False` avant tout contact avec le contrôleur, `nltest /sc_reset:corp.example.org` force l'établissement du canal.
+The channel, like everything else (`gpupdate`, SYSVOL access, `klist` tickets), goes over **Kerberos — never NTLM**, so it works against a `Hardened` domain. If `Test-ComputerSecureChannel` returns `False` before any contact with the controller, `nltest /sc_reset:corp.example.org` forces the channel to be established.
 
-## Fonctionnement et sécurité
+## How it works, and security
 
-- L'agent du contrôleur (le détenteur du rôle PDC) crée le compte et génère le blob avec `net offlinejoin provision`, authentifié en **Kerberos sous l'identité machine du contrôleur** (`-P --use-kerberos=required`) : aucun mot de passe admin, aucun NTLM — compatible profil `Hardened`. Il délègue au préalable, de façon idempotente, le droit *create computer* sur l'OU cible à Enterprise Domain Controllers.
-- Le blob est **à usage unique** : il contient le mot de passe du compte machine. Il est écrit une seule fois ; une fois qu'une machine l'a consommé, elle possède le compte et tourne son propre mot de passe. **Pour un blob neuf, supprimez puis recréez la `SambaComputer`** — ne réutilisez jamais le même blob sur deux machines (la seconde invaliderait le canal de la première).
-- L'opérateur ne lit jamais le Secret ; l'agent in-DC fait toutes les écritures d'annuaire. Voir [Modèle de sécurité](/security/).
+- The controller's agent (the PDC role holder) creates the account and generates the blob with `net offlinejoin provision`, authenticating over **Kerberos as the controller's own machine identity** (`-P --use-kerberos=required`): no admin password, no NTLM — compatible with the `Hardened` profile. It first delegates, idempotently, the *create computer* right on the target OU to Enterprise Domain Controllers.
+- The blob is **single-use**: it carries the machine account password. It is written once; once a machine has consumed it, that machine owns the account and rotates its own password. **For a fresh blob, delete and recreate the `SambaComputer`** — never reuse the same blob on two machines (the second would invalidate the first's secure channel).
+- The operator never reads the Secret; the in-DC agent does all directory writes. See [Security model](/security/).
 
-## À grande échelle et VDI
+## At scale and VDI
 
-Un blob = un compte = une machine, jamais partagé. Pour une flotte, déclarez autant de `SambaComputer` que de machines → autant de Secrets → autant de VM qui se joignent au premier démarrage, en GitOps. Un broker VDI (Citrix MCS, VMware Horizon) ne passe pas par `SambaComputer` : il provisionne ses propres comptes machine contre le domaine avec son compte de service délégué.
+One blob = one account = one machine, never shared. For a fleet, declare one `SambaComputer` per machine → one Secret each → one VM each joining at first boot, in GitOps. A VDI broker (Citrix MCS, VMware Horizon) does not go through `SambaComputer`: it provisions its own machine accounts against the domain with its delegated service account.
 
-## Voir aussi
+## See also
 
-- [Rejoindre un poste Windows](/join-windows/) — join en ligne Kerberos, le chemin recommandé pour un poste unitaire.
-- [Objets d'annuaire](/reference/directory/) — utilisateurs, groupes, OU, DNS.
+- [Join a Windows workstation](/join-windows/) — online Kerberos join, the recommended path for a single workstation.
+- [Directory objects](/reference/directory/) — users, groups, OUs, DNS.

@@ -1,60 +1,60 @@
 ---
-title: "Rejoindre un poste Linux au domaine"
+title: Join a Linux machine to the domain
 ---
 
-Le domaine est durci : NTLM est désactivé (`ntlm auth = disabled`). Un hôte Linux rejoint donc le domaine en **Kerberos**, via `realmd`/`SSSD` (ou `adcli` seul). Le compte d'administration se présente sous forme **UPN** (`administrateur@corp.example.org`), jamais NetBIOS (`CORP\administrateur` → repli NTLM, refusé). Une fois joint, SSSD fournit les comptes et groupes AD à NSS/PAM : connexion SSH, `sudo`, `id`, tout résout les identités du domaine.
+The domain is hardened: NTLM is disabled (`ntlm auth = disabled`). A Linux host therefore joins the domain over **Kerberos**, via `realmd`/`SSSD` (or `adcli` alone). The administration account is given as a **UPN** (`administrator@corp.example.org`), never NetBIOS (`CORP\administrator` → NTLM fallback, refused). Once joined, SSSD exposes the domain's users and groups to NSS/PAM: SSH login, `sudo`, `id` — all resolve domain identities.
 
-## Prérequis
+## Prerequisites
 
-1. **DNS de l'hôte → le DC.** Le résolveur doit pointer le contrôleur de domaine (l'IP `LoadBalancer` du service DNS du DC) : c'est lui qui publie les `SRV` du domaine. Sur un hôte `systemd-resolved`, le plus simple est de le figer :
+1. **Host DNS → the DC.** The resolver must point at the domain controller (the `LoadBalancer` IP of the DC's DNS service): it publishes the domain's `SRV` records. On a `systemd-resolved` host, the simplest is to pin it:
    ```bash
    systemctl stop systemd-resolved
    rm -f /etc/resolv.conf
-   printf 'nameserver 192.168.0.202\nsearch corp.example.org\n' > /etc/resolv.conf   # IP du DC
+   printf 'nameserver 192.168.0.202\nsearch corp.example.org\n' > /etc/resolv.conf   # DC IP
    ```
-2. **Horloge synchronisée.** Kerberos refuse un décalage > 5 min. Le DC sert le NTP (`ntpService`) ; synchronisez l'hôte dessus (`chrony`/`systemd-timesyncd`).
-3. **Paquets.**
-   - Debian/Ubuntu : `apt install -y realmd sssd sssd-tools adcli krb5-user samba-common-bin packagekit libnss-sss libpam-sss`
-   - RHEL/Fedora : `dnf install -y realmd sssd adcli krb5-workstation samba-common-tools oddjob oddjob-mkhomedir`
+2. **Clock in sync.** Kerberos rejects a skew > 5 min. The DC serves NTP (`ntpService`); sync the host against it (`chrony`/`systemd-timesyncd`).
+3. **Packages.**
+   - Debian/Ubuntu: `apt install -y realmd sssd sssd-tools adcli krb5-user samba-common-bin packagekit libnss-sss libpam-sss`
+   - RHEL/Fedora: `dnf install -y realmd sssd adcli krb5-workstation samba-common-tools oddjob oddjob-mkhomedir`
 
 ## Join (Kerberos)
 
 ```bash
-realm discover corp.example.org        # doit lister type: kerberos, server-software: active-directory
-echo '<mot-de-passe>' | realm join -U administrateur@CORP.EXAMPLE.ORG corp.example.org
+realm discover corp.example.org        # must list type: kerberos, server-software: active-directory
+echo '<password>' | realm join -U administrator@CORP.EXAMPLE.ORG corp.example.org
 ```
 
-`realm join` passe par `adcli` en Kerberos (SASL/GSSAPI) : aucun NTLM, cohérent avec le durcissement. Il crée le compte machine dans l'annuaire, dépose un keytab (`/etc/krb5.keytab`) et écrit la configuration SSSD (`/etc/sssd/sssd.conf`).
+`realm join` goes through `adcli` in Kerberos (SASL/GSSAPI): no NTLM, consistent with the hardening. It creates the machine account in the directory, drops a keytab (`/etc/krb5.keytab`), and writes the SSSD configuration (`/etc/sssd/sssd.conf`).
 
-Pour créer automatiquement le répertoire personnel à la première connexion : activez `pam_mkhomedir` (Debian : `pam-auth-update --enable mkhomedir` ; RHEL : `authselect enable-feature with-mkhomedir` + `systemctl enable --now oddjobd`).
+To create the home directory automatically on first login, enable `pam_mkhomedir` (Debian: `pam-auth-update --enable mkhomedir`; RHEL: `authselect enable-feature with-mkhomedir` + `systemctl enable --now oddjobd`).
 
-### Vérifier
+### Verify
 
 ```bash
 realm list
 #   realm-name: CORP.EXAMPLE.ORG
-#   configured: kerberos-member            ← joint
+#   configured: kerberos-member            ← joined
 #   login-formats: %U@corp.example.org
 
-id administrateur@corp.example.org          # UID AD + groupes AD (Domain Admins, …) résolus par SSSD
-getent passwd e2edir@corp.example.org       # un user AD apparaît dans NSS
-echo '<pw>' | kinit administrateur@CORP.EXAMPLE.ORG && klist   # TGT krbtgt/CORP.EXAMPLE.ORG → auth Kerberos OK
+id administrator@corp.example.org          # AD UID + AD groups (Domain Admins, …) resolved by SSSD
+getent passwd e2edir@corp.example.org      # an AD user shows up in NSS
+echo '<pw>' | kinit administrator@CORP.EXAMPLE.ORG && klist   # TGT krbtgt/CORP.EXAMPLE.ORG → Kerberos auth OK
 ```
 
-Côté DC, le compte machine apparaît dans l'annuaire :
+On the DC, the machine account appears in the directory:
 ```bash
-samba-tool computer list | grep -i "$(hostname)"   # p.ex. IP-10-20-1-181$
+samba-tool computer list | grep -i "$(hostname)"   # e.g. IP-10-20-1-181$
 ```
 
-Par défaut SSSD exige l'UPN (`%U@realm`) à la connexion. Pour autoriser le nom court, posez `use_fully_qualified_names = False` dans `/etc/sssd/sssd.conf` puis `systemctl restart sssd`. Restreignez qui peut se connecter avec `realm permit -g "linux-admins@corp.example.org"` (sinon `realm permit --all`).
+By default SSSD requires the UPN (`%U@realm`) at login. To allow the short name, set `use_fully_qualified_names = False` in `/etc/sssd/sssd.conf`, then `systemctl restart sssd`. Restrict who may log in with `realm permit -g "linux-admins@corp.example.org"` (otherwise `realm permit --all`).
 
-### Dépannage
+### Troubleshooting
 
-- **`realm discover` ne trouve rien / join `Couldn't authenticate`** : DNS ne pointe pas le DC, ou les `SRV` ne résolvent pas → vérifiez `/etc/resolv.conf` et `host -t SRV _ldap._tcp.corp.example.org`.
-- **`Preauthentication failed` / `Clock skew too great`** : horloge désynchronisée → synchronisez sur le NTP du DC.
-- **Le join tente du NTLM et échoue** : vous avez présenté le compte en NetBIOS (`CORP\admin`). Utilisez l'**UPN** (`admin@CORP.EXAMPLE.ORG`).
-- **`id user` ne résout pas** : `sssd` n'est pas actif (`systemctl status sssd`) ou NSS n'inclut pas `sss` (`/etc/nsswitch.conf` : `passwd: files sss`).
+- **`realm discover` finds nothing / join `Couldn't authenticate`**: DNS does not point at the DC, or the `SRV` records don't resolve → check `/etc/resolv.conf` and `host -t SRV _ldap._tcp.corp.example.org`.
+- **`Preauthentication failed` / `Clock skew too great`**: clock out of sync → sync against the DC's NTP.
+- **The join attempts NTLM and fails**: you presented the account as NetBIOS (`CORP\admin`). Use the **UPN** (`admin@CORP.EXAMPLE.ORG`).
+- **`id user` does not resolve**: `sssd` is not running (`systemctl status sssd`) or NSS doesn't include `sss` (`/etc/nsswitch.conf`: `passwd: files sss`).
 
-:::note[Join = opération côté client, comme pour Windows]
-L'opérateur ne joint pas les hôtes : il fournit l'annuaire. Le join Linux est un geste d'ops sur le poste (`realm join`), au même titre que le join Windows. CNDS étant de l'Active Directory standard (Samba), tout client AD — Windows, Linux `realmd`/SSSD, macOS — s'y joint sans rien de spécifique à CNDS, à la seule condition de parler Kerberos (domaine NTLM-off).
+:::note[The join is a client-side operation, as for Windows]
+The operator does not join hosts: it provides the directory. The Linux join is an ops action on the host (`realm join`), exactly like the Windows join. Since CNDS is standard Active Directory (Samba), any AD client — Windows, Linux `realmd`/SSSD, macOS — joins it with nothing CNDS-specific, on the single condition of speaking Kerberos (NTLM-off domain).
 :::

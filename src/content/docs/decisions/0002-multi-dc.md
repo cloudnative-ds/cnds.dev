@@ -1,41 +1,41 @@
 ---
-title: "0002 — Multi-DC : réplicas complets et bascule FSMO maîtrisée"
+title: "0002 — Multi-DC: full replicas and safe FSMO handoff"
 ---
 
-**Contexte.** Un domaine à un seul contrôleur n'a pas de haute disponibilité : la perte du DC coupe l'authentification. Le multi-DC ajoute plusieurs contrôleurs qui répliquent l'annuaire. Active Directory est multi-maître pour l'essentiel, mais cinq opérations — sept chez Samba, avec les deux rôles DNS — exigent un **détenteur unique** : les rôles FSMO. La vraie difficulté du multi-DC n'est pas le basculement d'un réplica, c'est la gestion **sûre** de ces rôles à maître unique quand un contrôleur disparaît.
+**Context.** A single-controller domain has no high availability: losing the DC cuts authentication. Multi-DC adds several controllers that replicate the directory. Active Directory is multi-master for most things, but five operations — seven in Samba, with the two DNS roles — require a **single holder**: the FSMO roles. The real difficulty of multi-DC is not failing over a replica, it is the **safe** handling of these single-master roles when a controller disappears.
 
-**Décision.** Un domaine CNDS est **N réplicas complets** — chacun sert l'authentification, LDAP, Kerberos et le DNS, et réplique l'annuaire. La haute disponibilité vient de ces réplicas et d'une **bascule FSMO maîtrisée**, jamais d'une duplication des rôles (impossible : ils sont à maître unique). La topologie est **déclarative** ; le placement des rôles et la réplication sont gérés par l'opérateur.
+**Decision.** A CNDS domain is **N full replicas** — each serves authentication, LDAP, Kerberos and DNS, and replicates the directory. High availability comes from those replicas and from a **controlled FSMO handoff**, never from duplicating the roles (impossible: they are single-master). Topology is **declarative**; role placement and replication are handled by the operator.
 
-## Topologie déclarative
+## Declarative topology
 
-Les contrôleurs se déclarent en **ensembles nommés** (`spec.dcs[]`), chacun portant son nombre d'instances, son placement (zones, affinités…), ses ressources et son stockage. Un ensemble à une instance peut **épingler** des rôles FSMO ; les rôles non épinglés sont répartis **automatiquement et de façon déterministe** sur les contrôleurs inscriptibles. Le nom d'un contrôleur est stable ; le rôle qu'il détient à un instant donné est une propriété **mutable**, exposée dans l'état, jamais encodée dans le nom.
+Controllers are declared as **named sets** (`spec.dcs[]`), each carrying its instance count, placement (zones, affinities…), resources and storage. A single-instance set can **pin** FSMO roles; unpinned roles are distributed **automatically and deterministically** over the writable controllers. A controller's name is stable; the role it holds at a given moment is a **mutable** property, surfaced in status, never encoded in the name.
 
-## Cycle de vie
+## Lifecycle
 
-Les contrôleurs sont ajoutés **un à la fois** : un nouveau contrôleur ne devient prêt — et le suivant ne démarre — qu'une fois sa **réplication saine dans les deux sens** et son enregistrement DNS confirmés. Tant que le domaine n'a pas convergé, un contrôleur en rattrapage est **exclu du service** pour ne pas répondre aux clients avec des données périmées. Un contrôleur retiré voit ses rôles FSMO **déplacés avant** sa démotion.
+Controllers are added **one at a time**: a new controller becomes ready — and the next one starts — only once its **replication is healthy both ways** and its DNS registration is confirmed. Until the domain has converged, a catching-up controller is **excluded from service** so it does not answer clients with stale data. A removed controller has its FSMO roles **moved before** it is demoted.
 
-## Bascule FSMO : pas de saisie automatique
+## FSMO handoff: no automatic seize
 
-Un rôle FSMO ne bascule **jamais tout seul**. Un automate ne peut pas distinguer de façon fiable un contrôleur **mort** d'un contrôleur **partitionné** (coupure réseau) : s'il saisit le rôle d'un détenteur en réalité vivant, deux contrôleurs se croient détenteurs — *split-brain* (deux RID masters distribuant des pools de RID qui se chevauchent → SID dupliqués, corruption). CNDS applique donc :
+An FSMO role **never** fails over on its own. An automaton cannot reliably tell a **dead** controller from a **partitioned** one (network cut): if it seizes the role of a holder that is actually alive, two controllers each believe they hold it — *split-brain* (two RID masters handing out overlapping RID pools → duplicate SIDs, corruption). CNDS therefore applies:
 
-- **transfert gracieux** quand l'ancien et le nouveau détenteur sont joignables (le rôle se déplace atomiquement) ;
-- **saisie réservée à un détenteur mort**, déclenchée par une **action humaine explicite et gardée** (l'humain affirme que le contrôleur est définitivement perdu) ; l'opérateur ne saisit alors que les rôles réellement tenus par le mort et purge proprement ses traces, côté annuaire **et** côté Kubernetes.
+- **graceful transfer** when the current and the new holder are both reachable (the role moves atomically);
+- **seize reserved for a dead holder**, triggered by an **explicit, guarded human action** (the human asserts the controller is permanently lost); the operator then seizes only the roles the dead controller actually held and cleanly purges its traces, both on the directory side **and** the Kubernetes side.
 
-Cette règle est **vérifiée formellement** (model-checker borné + preuve TLAPS non bornée de « au plus un détenteur vivant par rôle ») — voir la page [Rôles FSMO](/fsmo/).
+This rule is **formally verified** (bounded model-checker plus an unbounded TLAPS proof of "at most one live holder per role") — see the [FSMO roles](/fsmo/) page.
 
-**Exception bornée** : les deux rôles DNS d'un domaine restauré ne peuvent être *transférés* (refus structurel `insufficient access`, bien que la partition soit inscriptible). La saisie y est la voie normale et l'opérateur l'applique — mais **uniquement** sur cette erreur précise et déterministe, jamais sur une erreur de transfert quelconque (une coupure réseau produit une autre erreur → nouvelle tentative, pas de saisie).
+**Bounded exception**: the two DNS roles of a restored domain cannot be *transferred* (a structural `insufficient access` refusal, even though the partition is writable). Seizing is the normal path there and the operator applies it — but **only** on that precise, deterministic error, never on an arbitrary transfer failure (a network cut produces a different error → retry, no seize).
 
-## Réplication SYSVOL
+## SYSVOL replication
 
-Samba réplique le côté LDAP des GPO mais **pas** leur côté fichier (SYSVOL) : il n'a pas de DFS-R. CNDS fournit cette réplication avec un modèle à **autorité unique = PDC emulator** : diffusion **unidirectionnelle** vers les autres contrôleurs — donc aucun conflit à fusionner — et l'autorité suit le rôle PDC s'il se déplace. Le transfert est fichier-entier, adressé par empreinte, et les **ACL NT sont copiées verbatim**. Le canal entre contrôleurs est **mTLS** (certificats du domaine). Le mécanisme est **indépendant du mode de gestion** : il couvre les GPO déclaratives, le mode détaché et le contenu édité hors-bande.
+Samba replicates the LDAP side of GPOs but **not** their file side (SYSVOL): it has no DFS-R. CNDS provides this replication with a **single-authority = PDC emulator** model: **one-way** fan-out to the other controllers — so no conflicts to merge — and the authority follows the PDC role if it moves. The transfer is whole-file, hash-addressed, and **NT ACLs are copied verbatim**. The channel between controllers is **mTLS** (domain certificates). The mechanism is **independent of the management mode**: it covers declarative GPOs, detached mode and out-of-band content.
 
-## Conséquences
+## Consequences
 
-- La haute disponibilité d'un domaine tient à plusieurs contrôleurs **plus** un stockage réseau et une remédiation de nœud — voir [Haute disponibilité](/high-availability/).
-- La perte d'un contrôleur non unique est non destructive : ses rôles se transfèrent ou se saisissent, le domaine continue. La perte du **dernier** contrôleur est une perte de données : une sauvegarde est alors nécessaire.
-- La saisie n'est pas automatique : rebasculer un rôle après une panne définitive demande une action humaine. C'est un choix de sûreté, pas une limite.
+- A domain's high availability rests on several controllers **plus** networked storage and node remediation — see [High availability](/high-availability/).
+- Losing a non-sole controller is non-destructive: its roles transfer or are seized, the domain continues. Losing the **last** controller is data loss: a backup is then required.
+- Seizing is not automatic: re-moving a role after a permanent failure needs a human action. That is a safety choice, not a limitation.
 
-## Non-objectifs
+## Non-goals
 
-- **Saisie FSMO automatique** : refusée (split-brain).
-- **SYSVOL multi-maître** (type DFS-R) : inutile — l'autorité unique évite les conflits par construction.
+- **Automatic FSMO seize**: refused (split-brain).
+- **Multi-master SYSVOL** (DFS-R style): unnecessary — the single authority avoids conflicts by construction.

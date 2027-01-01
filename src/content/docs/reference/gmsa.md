@@ -1,8 +1,8 @@
 ---
-title: "SambaGMSA (comptes de service gérés)"
+title: "SambaGMSA (managed service accounts)"
 ---
 
-`SambaGMSA` déclare un **Group Managed Service Account** : une identité de service AD partagée dont le DC fait tourner le mot de passe automatiquement (dérivé de la clé racine KDS). Des principaux autorisés récupèrent le mot de passe courant en LDAP. Domaine **Managed**.
+`SambaGMSA` declares a **Group Managed Service Account**: a shared AD service identity whose password the DC rotates automatically (derived from the KDS root key). Authorized principals retrieve the current password over LDAP. **Managed** domain.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -13,75 +13,75 @@ metadata:
 spec:
   domainRef:
     name: corp
-  dnsHostName: websvc.corp.example.org    # optionnel (défaut <name>.<zone>)
-  allowedViewers: [k8s-linux-nodes, Administrator]   # qui peut récupérer le mot de passe
+  dnsHostName: websvc.corp.example.org    # optional (defaults to <name>.<zone>)
+  allowedViewers: [k8s-linux-nodes, Administrator]   # who can retrieve the password
   passwordIntervalDays: 30
 ```
 
-## Qui consomme un gMSA
+## Who consumes a gMSA
 
-- **Services et conteneurs Linux** : ils récupèrent le mot de passe tournant, en dérivent un **keytab** et s'authentifient en tant que ce compte partagé en Kerberos. Plusieurs pods partagent une identité AD sans secret statique, avec rotation automatique. (C'est le modèle supporté par Microsoft pour SQL Server sur Linux.)
-- **Conteneurs Windows** : via le webhook officiel [`kubernetes-sigs/windows-gmsa`](https://github.com/kubernetes-sigs/windows-gmsa) et un host Windows (non géré par CNDS).
+- **Linux services and containers**: they retrieve the rotating password, derive a **keytab** from it, and authenticate as this shared account over Kerberos. Several pods share one AD identity without a static secret, with automatic rotation. (This is Microsoft's supported model for SQL Server on Linux.)
+- **Windows containers**: through the official [`kubernetes-sigs/windows-gmsa`](https://github.com/kubernetes-sigs/windows-gmsa) webhook and a Windows host (not managed by CNDS).
 
-:::note[Les cmdlets RSAT ne valident pas contre Samba]
-`Install-ADServiceAccount` / `Test-ADServiceAccount` (module PowerShell *ActiveDirectory*) s'appuient sur **ADWS** (Active Directory Web Services), que Samba **n'implémente pas** — elles échouent « no ADWS server ». Ce n'est pas un défaut du gMSA : il reste consommable par un service via le keytab Linux ou le webhook ci-dessus. Pour vérifier, récupérez le mot de passe en LDAP (ci-dessous), pas via ces cmdlets.
+:::note[RSAT cmdlets do not validate against Samba]
+`Install-ADServiceAccount` / `Test-ADServiceAccount` (the *ActiveDirectory* PowerShell module) rely on **ADWS** (Active Directory Web Services), which Samba does **not** implement — they fail with "no ADWS server". This is not a gMSA defect: the account is still consumable by a service via the Linux keytab or the webhook above. To verify, retrieve the password over LDAP (below), not via those cmdlets.
 :::
 
-## Champs
+## Fields
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `domainRef` | Domaine Managed cible. |
-| `dnsHostName` | Nom DNS/SPN du service (défaut `<name>.<zone>`). |
-| `allowedViewers[]` | Principaux (sAMAccountName ou DN) autorisés à récupérer le mot de passe (`msDS-GroupMSAMembership`). |
-| `passwordIntervalDays` | Intervalle de rotation (défaut 30). |
-| `deletionPolicy` | `Delete` (défaut) supprime le compte ; `Orphan` le laisse. |
+| `domainRef` | Target Managed domain. |
+| `dnsHostName` | DNS/SPN name of the service (defaults to `<name>.<zone>`). |
+| `allowedViewers[]` | Principals (sAMAccountName or DN) authorized to retrieve the password (`msDS-GroupMSAMembership`). |
+| `passwordIntervalDays` | Rotation interval (defaults to 30). |
+| `deletionPolicy` | `Delete` (default) removes the account; `Orphan` leaves it. |
 
-## Statut
+## Status
 
 `samAccountName` (`<name>$`), `dn`, `viewers`, `conditions` (`Ready`).
 
-## Récupérer et utiliser (client Linux autorisé)
+## Retrieve and use (authorized Linux client)
 
 ```
-# en tant que principal autorisé, récupérer le mot de passe courant :
+# as an authorized principal, retrieve the current password:
 samba-tool user getpassword 'websvc$' --attributes=virtualClearTextUTF16
-# ou exporter un keytab et s'authentifier comme le compte :
+# or export a keytab and authenticate as the account:
 kinit -k -t websvc.keytab 'websvc$@CORP.EXAMPLE.ORG'
 ```
 
-## Livraison automatique du keytab (`spec.keytab`)
+## Automatic keytab delivery (`spec.keytab`)
 
-Pour que des pods Linux consomment le gMSA sans rien câbler eux-mêmes, renseignez `spec.keytab` : l'opérateur déploie un **provider** dédié qui joint le domaine (son compte machine devient automatiquement un viewer autorisé), récupère le mot de passe tournant en LDAP/GSSAPI, dérive les clés Kerberos et écrit le **keytab dans un Secret**. Vos pods montent ce Secret (`krb5.keytab`) et font `kinit -k`.
+So that Linux pods can consume the gMSA without wiring anything themselves, fill in `spec.keytab`: the operator deploys a dedicated **provider** that joins the domain (its machine account automatically becomes an authorized viewer), retrieves the rotating password over LDAP/GSSAPI, derives the Kerberos keys, and writes the **keytab into a Secret**. Your pods mount this Secret (`krb5.keytab`) and run `kinit -k`.
 
 ```yaml
 spec:
   domainRef:
     name: corp
   keytab:
-    joinSecretRef:  # identifiants ponctuels de jointure (ex. Administrator)
+    joinSecretRef:  # one-shot join credentials (e.g. Administrator)
       name: gmsa-join
-    joinUsernameKey: username          # optionnel (défaut Administrator)
-    joinPasswordKey: password          # optionnel (défaut password)
-    secretName: websvc-keytab          # optionnel (défaut <name>-keytab)
-    refreshInterval: 1h                # optionnel (défaut 1h)
-    # scheduling: {nodeSelector, affinity, tolerations, priorityClassName, runtimeClassName}  # placement du provider
+    joinUsernameKey: username          # optional (defaults to Administrator)
+    joinPasswordKey: password          # optional (defaults to password)
+    secretName: websvc-keytab          # optional (defaults to <name>-keytab)
+    refreshInterval: 1h                # optional (defaults to 1h)
+    # scheduling: {nodeSelector, affinity, tolerations, priorityClassName, runtimeClassName}  # provider placement
 ```
 
-Le provider n'expose aucun identifiant d'opérateur : l'opérateur ne crée que le Secret (vide) et un Role limité à ce seul Secret pour le provider ; il ne lit jamais les Secrets. Un consommateur :
+The provider exposes no operator credential: the operator only creates the Secret (empty) and a Role limited to that single Secret for the provider; it never reads the Secrets. A consumer:
 
 ```yaml
 volumes:
   - name: gmsa
     secret:
       secretName: websvc-keytab
-# puis dans le conteneur :  kinit -k -t /mnt/gmsa/krb5.keytab 'websvc$@CORP.EXAMPLE.ORG'
+# then inside the container:  kinit -k -t /mnt/gmsa/krb5.keytab 'websvc$@CORP.EXAMPLE.ORG'
 ```
 
-Le keytab d'un gMSA est par nature un credential partagé (une identité pour N pods) : il vit dans un Secret, monté par les pods consommateurs.
+A gMSA's keytab is by nature a shared credential (one identity for N pods): it lives in a Secret, mounted by the consumer pods.
 
-### Sidecar manuel
+### Manual sidecar
 
-Le binaire sous-jacent est `agent gmsa-keytab`, utilisable à la main en sidecar avec une identité viewer existante. Configuration par variables `CNDS_GMSA_{DN,REALM,DNSHOST,DC,ACCOUNT,KEYTAB|SECRET,REFRESH}`, identité viewer via `CNDS_GMSA_VIEWER_KT`/`CNDS_GMSA_VIEWER` (keytab machine) ou un ticket `KRB5CCNAME` existant.
+The underlying binary is `agent gmsa-keytab`, usable by hand as a sidecar with an existing viewer identity. Configuration through `CNDS_GMSA_{DN,REALM,DNSHOST,DC,ACCOUNT,KEYTAB|SECRET,REFRESH}` variables, viewer identity through `CNDS_GMSA_VIEWER_KT`/`CNDS_GMSA_VIEWER` (machine keytab) or an existing `KRB5CCNAME` ticket.
 
-L'agent crée le compte (`samba-tool service-account create`, local, sans identifiants), l'active (il est créé désactivé) et autorise les viewers. La clé racine KDS est créée au provisionnement du domaine, utilisable immédiatement. La dérivation mot de passe → keytab (parse du blob `msDS-ManagedPassword`, encodage AES `utf-16-le→utf-8`, sel forme ordinateur, string2key RFC 3962) produit un keytab utilisable directement (`kinit -k` → TGT).
+The agent creates the account (`samba-tool service-account create`, local, without credentials), enables it (it is created disabled), and authorizes the viewers. The KDS root key is created at domain provisioning and is usable immediately. The password → keytab derivation (parsing the `msDS-ManagedPassword` blob, AES `utf-16-le→utf-8` encoding, computer-form salt, RFC 3962 string2key) produces a keytab usable directly (`kinit -k` → TGT).

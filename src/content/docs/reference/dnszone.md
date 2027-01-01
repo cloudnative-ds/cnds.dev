@@ -2,9 +2,9 @@
 title: "SambaDNSZone"
 ---
 
-`SambaDNSZone` crée et gère une **zone DNS** servie par le DNS AD du domaine : une zone **directe**, ou une zone **inverse** (`<octets>.in-addr.arpa` en IPv4, `<nibbles>.ip6.arpa` en IPv6). Une zone inverse est ce qui rend possibles les enregistrements `PTR`, donc la **résolution inverse** (IP → nom). Mode `Managed`.
+`SambaDNSZone` creates and manages a **DNS zone** served by the domain's AD DNS: a **forward** zone, or a **reverse** zone (`<octets>.in-addr.arpa` for IPv4, `<nibbles>.ip6.arpa` for IPv6). A reverse zone is what makes `PTR` records — and so **reverse resolution** (IP → name) — possible. `Managed` mode.
 
-## Exemple
+## Example
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -19,7 +19,7 @@ spec:
   deletionPolicy: Orphan
 ```
 
-Les enregistrements se posent ensuite avec [`SambaDNSRecord`](/reference/dnsrecord/) en ciblant cette `zone` :
+Records are then added with [`SambaDNSRecord`](/reference/dnsrecord/) targeting this `zone`:
 
 ```yaml
 spec:
@@ -30,24 +30,24 @@ spec:
   data: ["app.corp.example.org"]
 ```
 
-## Champs de `spec`
+## `spec` fields
 
-| Champ | Défaut | Description |
+| Field | Default | Description |
 | --- | --- | --- |
-| `domainRef.name` | — | Le `SambaDomain` servi (même namespace). |
-| `zone` | — | FQDN de la zone : directe (`lab.example.org`) ou inverse (`<octets>.in-addr.arpa`, `<nibbles>.ip6.arpa`). **Immuable.** |
-| `deletionPolicy` | `Orphan` | `Orphan` laisse la zone (et ses enregistrements) en place à la suppression de la ressource ; `Delete` retire la zone **avec tous ses enregistrements**. |
+| `domainRef.name` | — | The served `SambaDomain` (same namespace). |
+| `zone` | — | The zone FQDN: forward (`lab.example.org`) or reverse (`<octets>.in-addr.arpa`, `<nibbles>.ip6.arpa`). **Immutable.** |
+| `deletionPolicy` | `Orphan` | `Orphan` leaves the zone (and its records) in place when the resource is deleted; `Delete` removes the zone **with all its records**. |
 
-## Comportement
+## Behavior
 
-L'agent du DC crée la zone si elle n'existe pas (`samba-tool dns zonecreate`), de façon idempotente. La suppression suit `deletionPolicy`. En mode `Detached`, la ressource reste `Ready=False` (raison `DomainDetached`).
+The DC agent creates the zone if it does not exist (`samba-tool dns zonecreate`), idempotently. Deletion follows `deletionPolicy`. In `Detached` mode the resource stays `Ready=False` (reason `DomainDetached`).
 
-:::note[Zone inverse : format du nom]
-Pour un réseau `192.0.2.0/24`, la zone inverse est `2.0.192.in-addr.arpa` (octets du réseau en ordre inverse). Un enregistrement `PTR` dans cette zone a pour `name` le dernier octet de l'hôte (`50` pour `192.0.2.50`).
+:::note[Reverse zone: name format]
+For a `192.0.2.0/24` network, the reverse zone is `2.0.192.in-addr.arpa` (network octets in reverse order). A `PTR` record in that zone has the host's last octet as its `name` (`50` for `192.0.2.50`).
 :::
 
 ## `status`
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `conditions[]` | `Ready` et sa raison (`DomainDetached`, erreur `samba-tool dns`…). |
+| `conditions[]` | `Ready` and its reason (`DomainDetached`, `samba-tool dns` error…). |

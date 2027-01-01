@@ -2,9 +2,9 @@
 title: "UpdateMirror"
 ---
 
-> Vue d'ensemble du sous-système : [Mises à jour Windows (remplacement WSUS)](/windows-updates/). Stockage, backend OCI, signature et observabilité : [Stockage, OCI & signature](/reference/updates-storage/).
+> Subsystem overview: [Windows updates (WSUS replacement)](/windows-updates/). Storage, OCI backend, signing and observability: [Storage, OCI & signing](/reference/updates-storage/).
 
-`UpdateMirror` (`updmir`) vit dans la **zone Internet** : il met en miroir la métadonnée et le contenu depuis Microsoft (MS-WSUSSS) et les écrit directement dans la destination choisie. C'est un `CronJob` (les mises à jour arrivent par vagues ; un pull périodique suffit).
+`UpdateMirror` (`updmir`) lives in the **Internet zone**: it mirrors the metadata and content from Microsoft (MS-WSUSSS) and writes them directly to the chosen destination. It is a `CronJob` (updates arrive in waves; a periodic pull is enough).
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -13,67 +13,67 @@ metadata:
   name: corp
   namespace: ad
 spec:
-  upstream:                                 # QUOI mettre en miroir depuis Microsoft
+  upstream:                                 # WHAT to mirror from Microsoft
     products:        ["Microsoft Server operating system-21H2"]
     classifications: ["Security Updates", "Critical Updates"]
-    sslCertBundleRef:  # Secret : bundle « Microsoft Root CA 2011 » (TLS vers MS)
+    sslCertBundleRef:  # Secret: « Microsoft Root CA 2011 » bundle (TLS to MS)
       name: ms-root-ca
-    schedule: "17 3 * * *"                  # cron (défaut : nuit)
-  storage:                                  # OÙ écrire (direct) — UN backend
-    oci:                                    #   (a) registre OCI
+    schedule: "17 3 * * *"                  # cron (default: night)
+  storage:                                  # WHERE to write (direct) — ONE backend
+    oci:                                    #   (a) OCI registry
       repository: icr.example.com/updates/corp
-      authSecretRef:  #   dockerconfigjson (creds registre)
+      authSecretRef:  #   dockerconfigjson (registry creds)
         name: icr-pull
       plainHTTP: false
-    # objectStorage: {bucketClass: ceph-bucket}   # (b) bucket S3 (OBC)
+    # objectStorage: {bucketClass: ceph-bucket}   # (b) S3 bucket (OBC)
 ```
 
-La sélection est `upstream.products` × `upstream.classifications` ; c'est Microsoft qui classe les mises à jour (CNDS passe les GUID de catégories, le serveur Microsoft renvoie les membres). Le miroir streame le `.cab` de l'URL CDN Microsoft directement dans la destination (sha256 calculé au vol, SHA1 Microsoft vérifié en flux), sans fichier temporaire. En mode OCI le CronJob n'a aucun bucket ; en mode S3 il reçoit l'environnement de l'OBC.
+The selection is `upstream.products` × `upstream.classifications`; it is Microsoft that classifies the updates (CNDS passes the category GUIDs, the Microsoft server returns the members). The mirror streams the `.cab` from the Microsoft CDN URL directly into the destination (sha256 computed on the fly, Microsoft SHA1 verified in the stream), without a temporary file. In OCI mode the CronJob has no bucket; in S3 mode it receives the OBC environment.
 
-Le choix du backend `storage` (S3 / OCI / PVC) et son comportement sont détaillés dans [Stockage, OCI & signature](/reference/updates-storage/).
+The `storage` backend choice (S3 / OCI / PVC) and its behavior are detailed in [Storage, OCI & signing](/reference/updates-storage/).
 
-**Champs transverses** (communs à `UpdateMirror` et `UpdateServer`) : `image`, `scheduling`, `resources` — voir [UpdateServer](/reference/updateserver/#champs-transverses). Prévoir ~1 Gi pour le pod `update-mirror`.
+**Cross-cutting fields** (common to `UpdateMirror` and `UpdateServer`): `image`, `scheduling`, `resources` — see [UpdateServer](/reference/updateserver/#cross-cutting-fields). Budget ~1 Gi for the `update-mirror` pod.
 
-## Synchronisation incrémentale
+## Incremental synchronization
 
-Au début d'un run, le miroir lit l'index déjà publié et passe ses anchors MS-WSUSSS à Microsoft, qui ne renvoie que ce qui a changé depuis le dernier run. Les entrées inchangées sont réutilisées, ni re-téléchargées ni re-poussées ; seul le delta est traité. Une destination vierge (sans anchor) donne une synchronisation complète, par le même code. L'anchor est le curseur delta du protocole : une nouvelle mise à jour du mois revient toujours dans le delta. Un re-run passe ainsi de ~12 min à quelques dizaines de secondes. `--resync-categories`, ou l'absence d'index, force une synchronisation complète.
+At the start of a run, the mirror reads the already-published index and passes its MS-WSUSSS anchors to Microsoft, which returns only what has changed since the last run. Unchanged entries are reused, neither re-downloaded nor re-pushed; only the delta is processed. A blank destination (no anchor) gives a full synchronization, through the same code. The anchor is the protocol's delta cursor: a new update of the month always comes back in the delta. A re-run thus goes from ~12 min to a few dozen seconds. `--resync-categories`, or the absence of an index, forces a full synchronization.
 
-Les métadonnées CBS d'un gros cumulatif sont volumineuses une fois décompressées. Le miroir les récupère par petits lots ; prévoyez ~1 Gi pour le pod `update-mirror`.
+The CBS metadata of a large cumulative is voluminous once decompressed. The mirror fetches it in small batches; plan for ~1 Gi for the `update-mirror` pod.
 
-## Rétention des payloads supersédés (`spec.retention`)
+## Retention of superseded payloads (`spec.retention`)
 
-Chaque nouveau cumulatif en supersède d'anciens, dont le payload devient du poids mort. Le GC de rétention supprime le payload (`.cab`) d'une mise à jour supersédée, jamais sa métadonnée : l'arbre de supersédence et l'évaluation d'applicabilité côté client restent intacts.
+Each new cumulative supersedes older ones, whose payload becomes dead weight. The retention GC deletes the payload (`.cab`) of a superseded update, never its metadata: the supersedence tree and the client-side applicability evaluation remain intact.
 
 ```yaml
 # UpdateMirror
 spec:
   retention:
-    keepSupersededFor: 90d     # GC le payload supersédé depuis > 90 jours
-                               # (vide/absent = on garde tout, pas de GC — le défaut)
+    keepSupersededFor: 90d     # GC the payload superseded for > 90 days
+                               # (empty/absent = keep everything, no GC — the default)
 ```
 
-- La fenêtre se mesure depuis la date de publication de la mise à jour qui supersède. Une mise à jour de date inconnue n'est jamais GC'd. Formats : `90d`, `12w`, `720h` (un nombre nu vaut des jours).
-- Compatible avec `includeSuperseded` : choisissez `keepSupersededFor` supérieur ou égal à l'âge du plus ancien poste à rattraper.
-- Le catalogue cesse immédiatement de référencer le payload. En **S3 / local**, l'objet est supprimé tout de suite. En **OCI**, le payload est déréférencé (l'artefact est re-poussé sans sa couche de contenu) ; comme les registres n'autorisent pas partout le `DELETE` de blob (souvent HTTP 405), le blob orphelin est récupéré par le GC du registre (Harbor planifié, zot en ligne…). Planifiez ce GC côté registre pour libérer l'espace.
+- The window is measured from the publication date of the superseding update. An update of unknown date is never GC'd. Formats: `90d`, `12w`, `720h` (a bare number means days).
+- Compatible with `includeSuperseded`: choose `keepSupersededFor` greater than or equal to the age of the oldest machine to catch up.
+- The catalog immediately stops referencing the payload. In **S3 / local**, the object is deleted right away. In **OCI**, the payload is dereferenced (the artifact is re-pushed without its content layer); since registries do not everywhere allow a blob `DELETE` (often HTTP 405), the orphaned blob is reclaimed by the registry's GC (Harbor scheduled, zot online…). Plan this GC registry-side to free the space.
 
-Le GC supprime des données ; il ne tourne que si `keepSupersededFor` est posé.
+The GC deletes data; it only runs if `keepSupersededFor` is set.
 
-## CLI autonome (airgap complet sans opérateur)
+## Standalone CLI (full airgap without operator)
 
-Le binaire `update-mirror` est pilotable seul : `update-mirror run [--config fichier.yaml]`. Sans `--config` il lit `/etc/update-mirror/config.yaml` s'il existe, sinon les flags et l'environnement. Le fichier est l'équivalent standalone du CRD ; les flags explicites priment.
+The `update-mirror` binary is drivable on its own: `update-mirror run [--config file.yaml]`. Without `--config` it reads `/etc/update-mirror/config.yaml` if it exists, otherwise the flags and the environment. The file is the standalone equivalent of the CRD; explicit flags take precedence.
 
 ```yaml
 # config.yaml
 upstream:
   products:        ["Microsoft Server operating system-21H2"]
   classifications: ["Security Updates"]
-  caBundle: /etc/ssl/ms/ca-bundle.pem       # chemin disque (pas un Secret)
+  caBundle: /etc/ssl/ms/ca-bundle.pem       # disk path (not a Secret)
 storage:
   oci:
     repository: registry.interne/updates/corp
     plainHTTP: false
-  # local: {dir: /var/lib/updates}          # écrire sur disque local (seed full-airgap)
-  # s3: {}                                   # utiliser l'env du bucket (OBC)
+  # local: {dir: /var/lib/updates}          # write to local disk (full-airgap seed)
+  # s3: {}                                   # use the bucket env (OBC)
 ```
 
-Sous-commandes : `run` (mettre en miroir vers la destination), `inspect` (résumé de l'index d'un store S3), `diag` (`--auth-only` / `--s3-selftest`). Les identifiants restent hors fichier (dockerconfigjson `--oci-auth-file`, ou `OCI_USERNAME`/`OCI_PASSWORD` ; bucket via l'environnement OBC). Signature : `--sign-key <fichier|env://VAR|k8s://ns/secret>` + `COSIGN_PASSWORD` ; côté serveur `update-server --verify-key <...> [--require-signature]`.
+Subcommands: `run` (mirror to the destination), `inspect` (summary of an S3 store's index), `diag` (`--auth-only` / `--s3-selftest`). The credentials stay outside the file (dockerconfigjson `--oci-auth-file`, or `OCI_USERNAME`/`OCI_PASSWORD`; bucket via the OBC environment). Signature: `--sign-key <file|env://VAR|k8s://ns/secret>` + `COSIGN_PASSWORD`; on the server side `update-server --verify-key <...> [--require-signature]`.

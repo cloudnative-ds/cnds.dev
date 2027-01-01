@@ -1,57 +1,57 @@
 ---
-title: "Modes de gestion"
+title: "Management modes"
 ---
 
-Un `SambaDomain` se gère dans l'un de ses deux modes, portés par `spec.management`. Le mode répond à une seule question : l'opérateur écrit-il, ou non, dans l'annuaire du domaine.
+A `SambaDomain` is managed in one of two modes, carried by `spec.management`. The mode answers a single question: does the operator write to the domain's directory, or not.
 
 ## Detached
 
-`Detached` (le défaut) limite l'opérateur au **cycle de vie du contrôleur** : pod, PVC, Service, certificat LDAPS, sauvegarde, NTP signé. Aucune ressource d'annuaire n'est appliquée, et rien n'écrit dans l'AD au nom de Kubernetes.
+`Detached` (the default) limits the operator to the **controller lifecycle**: pod, PVC, Service, LDAPS certificate, backup, signed NTP. No directory resource is applied, and nothing writes to the AD on Kubernetes's behalf.
 
-C'est le mode pour reprendre un domaine de production : l'automatisation opère les contrôleurs sans aucun pouvoir d'écriture sur l'annuaire.
+This is the mode for taking over a production domain: automation operates the controllers with no write power at all over the directory.
 
 ## Managed
 
-`Managed` ajoute les **ressources d'annuaire** : utilisateurs, groupes, unités d'organisation, enregistrements DNS, GPO, keytabs de service, publication de CA, gMSA, comptes de service. Un domaine `Managed` se décrit alors intégralement en YAML.
+`Managed` adds the **directory resources**: users, groups, organizational units, DNS records, GPOs, service keytabs, CA publication, gMSAs, service accounts. A `Managed` domain can then be described entirely in YAML.
 
-Ces écritures passent par l'agent du pod contrôleur ; l'opérateur lui-même ne reçoit jamais de droit d'écriture sur l'annuaire (voir [Modèle de sécurité](/security/)).
+These writes go through the controller pod's agent; the operator itself never receives write access to the directory (see [Security model](/security/)).
 
-Seule la transition `Managed` → `Detached` est autorisée.
+Only the `Managed` → `Detached` transition is allowed.
 
-## Domaines externes
+## External domains
 
-Un membre du domaine n'exige pas que CNDS gère ce domaine. Un [`SambaFileServer`](/reference/fileserver/) peut viser un **domaine externe** (`externalDomain`) — un AD administré entièrement ailleurs, Windows ou Samba — auquel il se joint avec des identifiants de jonction, sans que l'opérateur n'y touche.
+A domain member does not require CNDS to manage that domain. A [`SambaFileServer`](/reference/fileserver/) can target an **external domain** (`externalDomain`) — an AD administered entirely elsewhere, Windows or Samba — which it joins with join credentials, without the operator touching it.
 
-La règle générale :
+The general rule:
 
-- Ce qui **écrit dans l'annuaire** exige `Managed`.
-- Ce qui relève du **cycle de vie du contrôleur** ou d'un **membre** (serveur de fichiers, RADIUS) fonctionne en `Managed` comme en `Detached`.
-- Seul le serveur de fichiers peut cibler un domaine externe.
+- Anything that **writes to the directory** requires `Managed`.
+- Anything that is part of the **controller lifecycle** or of a **member** (file server, RADIUS) works in `Managed` as well as `Detached`.
+- Only the file server can target an external domain.
 
-## Matrice des capacités
+## Capability matrix
 
-Légende : ✅ supporté · ❌ non supporté · ⚠️ partiel · N/A sans objet.
+Legend: ✅ supported · ❌ not supported · ⚠️ partial · N/A not applicable.
 
-| Capacité | Managed | Detached | Domaine externe | Rôle de l'opérateur |
+| Capability | Managed | Detached | External domain | Operator's role |
 |---|:--:|:--:|:--:|---|
-| **[SambaDomain](/reference/sambadomain/)** (le DC) | ✅ DC + agent annuaire | ✅ DC seul | — | Déploie et supervise le(s) pod(s) contrôleur ; en Managed, active en plus les reconcilers d'annuaire. |
-| **[SambaUser / SambaGroup / OU](/reference/directory/)** | ✅ | ❌ | ❌ | Écriture annuaire par l'agent in-DC (`directoryctl`). |
-| **[SambaComputer](/reference/computer/)** (ODJ) | ✅ | ❌ | ❌ | Compte machine et blob Offline Domain Join créés par l'agent in-DC. |
-| **[SambaGroupPolicy](/reference/grouppolicy/)** (GPO) | ✅ | ❌ | ❌ | Écrit la GPO dans SYSVOL et l'annuaire via l'agent. |
-| **[SambaDNSRecord](/reference/directory/)** | ✅ | ❌ | ❌ | Enregistrement DNS AD via l'agent. |
-| **[SambaTrustedCA](/reference/trustedca/)** | ✅ | ❌ | ❌ | Publie une CA dans NTAuth/root via l'agent. |
-| **[SambaGMSA](/reference/gmsa/)** | ✅ | ❌ | ❌ | Compte de service géré appliqué par l'agent. |
-| **[SambaServiceAccount](/reference/serviceaccount/)** | ✅ | ❌ | ❌ | Compte et keytab créés par l'agent. |
-| **[SambaFederation](/reference/federation/)** (bridge IdP) | ✅ | ❌ | ❌ | S'appuie sur un `SambaServiceAccount`, donc sur l'agent annuaire. |
-| **[AD CS — SambaCertEnrollment](/reference/cert-enrollment/)** | ✅ | ❌ | ❌ | Keytab `HTTP/<host>`, publication de CA et GPO d'autoenroll, le tout via l'agent annuaire. Pas de `externalDomain`. |
-| **[PKINIT](/reference/pkinit/)** (logon par certificat) | ✅ | ⚠️ | ❌ | La configuration KDC se pose sur tout contrôleur opéré ; mais les certificats de logon viennent de l'AD CS (Managed) et le mapping certificat → compte est une écriture annuaire (Managed). |
-| **[NTP signé](/reference/sambadomain/)** | ✅ | ✅ | N/A | Sidecar `chrony` dans le pod contrôleur (MS-SNTP signé via `ntp_signd`), indépendant des reconcilers. En externe, l'AD externe sert l'heure. |
-| **[SambaDomainBackup](/reference/backup/)** | ✅ | ✅ | ❌ | `samba-tool domain backup online` (Kerberos) contre le contrôleur opéré, dans les deux modes. Requiert un `domainRef` opéré. |
-| **[SambaFileServer](/reference/fileserver/)** (SMB) | ✅ | ✅ | ✅ | **Membre** : rejoint le domaine, applique les NT ACL localement, résout les groupes via winbind. Les groupes AD référencés doivent exister — créés par l'agent en Managed, par l'administrateur en Detached ou externe. |
-| **[SambaRadius — EAP-TLS](/reference/radius/)** | ✅ | ✅ | N/A | Aucune jonction requise (certificats) ; fonctionne même sans domaine. |
-| **[SambaRadius — TTLS-PAP / PEAP](/reference/radius/)** | ✅ | ✅ | ❌ | Jonction **membre** (keytab machine) à un `SambaDomain` opéré, Managed ou Detached ; pas de `externalDomain`. |
+| **[SambaDomain](/reference/sambadomain/)** (the DC) | ✅ DC + directory agent | ✅ DC only | — | Deploys and supervises the controller pod(s); in Managed, also enables the directory reconcilers. |
+| **[SambaUser / SambaGroup / OU](/reference/directory/)** | ✅ | ❌ | ❌ | Directory write by the in-DC agent (`directoryctl`). |
+| **[SambaComputer](/reference/computer/)** (ODJ) | ✅ | ❌ | ❌ | Machine account and Offline Domain Join blob created by the in-DC agent. |
+| **[SambaGroupPolicy](/reference/grouppolicy/)** (GPO) | ✅ | ❌ | ❌ | Writes the GPO to SYSVOL and the directory via the agent. |
+| **[SambaDNSRecord](/reference/directory/)** | ✅ | ❌ | ❌ | AD DNS record via the agent. |
+| **[SambaTrustedCA](/reference/trustedca/)** | ✅ | ❌ | ❌ | Publishes a CA to NTAuth/root via the agent. |
+| **[SambaGMSA](/reference/gmsa/)** | ✅ | ❌ | ❌ | Managed service account applied by the agent. |
+| **[SambaServiceAccount](/reference/serviceaccount/)** | ✅ | ❌ | ❌ | Account and keytab created by the agent. |
+| **[SambaFederation](/reference/federation/)** (IdP bridge) | ✅ | ❌ | ❌ | Relies on a `SambaServiceAccount`, hence on the directory agent. |
+| **[AD CS — SambaCertEnrollment](/reference/cert-enrollment/)** | ✅ | ❌ | ❌ | `HTTP/<host>` keytab, CA publication and autoenroll GPO, all via the directory agent. No `externalDomain`. |
+| **[PKINIT](/reference/pkinit/)** (certificate logon) | ✅ | ⚠️ | ❌ | The KDC configuration is applied to any operated controller; but the logon certificates come from AD CS (Managed) and the certificate → account mapping is a directory write (Managed). |
+| **[Signed NTP](/reference/sambadomain/)** | ✅ | ✅ | N/A | `chrony` sidecar in the controller pod (signed MS-SNTP via `ntp_signd`), independent of the reconcilers. Externally, the external AD serves time. |
+| **[SambaDomainBackup](/reference/backup/)** | ✅ | ✅ | ❌ | `samba-tool domain backup online` (Kerberos) against the operated controller, in both modes. Requires an operated `domainRef`. |
+| **[SambaFileServer](/reference/fileserver/)** (SMB) | ✅ | ✅ | ✅ | **Member**: joins the domain, applies NT ACLs locally, resolves groups via winbind. The referenced AD groups must exist — created by the agent in Managed, by the administrator in Detached or external. |
+| **[SambaRadius — EAP-TLS](/reference/radius/)** | ✅ | ✅ | N/A | No join required (certificates); works even without a domain. |
+| **[SambaRadius — TTLS-PAP / PEAP](/reference/radius/)** | ✅ | ✅ | ❌ | **Member** join (machine keytab) to an operated `SambaDomain`, Managed or Detached; no `externalDomain`. |
 
-## Choisir un mode
+## Choosing a mode
 
-- **Reprendre un AD de production** — `Detached`. Restent disponibles le serveur de fichiers (y compris vers un AD Windows externe), le RADIUS, la sauvegarde et le NTP signé. Indisponibles : les objets d'annuaire et l'AD CS, qui exigent une écriture dans l'annuaire.
-- **Décrire un domaine en GitOps** — `Managed`. Tout est disponible, l'annuaire se déclare de bout en bout.
+- **Taking over a production AD** — `Detached`. The file server (including toward an external Windows AD), RADIUS, backup and signed NTP remain available. Unavailable: directory objects and AD CS, which require a write to the directory.
+- **Describing a domain in GitOps** — `Managed`. Everything is available, the directory is declared end to end.

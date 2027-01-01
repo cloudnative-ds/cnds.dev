@@ -1,10 +1,10 @@
 export const t = {
   lang: 'en',
-  base: '/en',
+  base: '',
   title: 'CNDS, Cloud Native Directory Services',
   description:
     'An Active Directory–compatible enterprise directory, described as Kubernetes resources, served by Samba and hardened by default.',
-  nav: { start: 'Quickstart', install: 'Installation', reference: 'Reference', github: 'GitHub', other: 'Français', otherHref: '/' },
+  nav: { start: 'Quickstart', install: 'Installation', reference: 'Reference', github: 'GitHub', other: 'Français', otherHref: '/fr/' },
   skip: 'Skip to content',
   hero: {
     title: 'Your enterprise directory, as Kubernetes resources.',

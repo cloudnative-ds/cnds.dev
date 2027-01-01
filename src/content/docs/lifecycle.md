@@ -1,146 +1,146 @@
 ---
-title: "Cycle de vie & mises à niveau"
+title: "Lifecycle & upgrades"
 ---
 
-L'opérateur fait évoluer un domaine **en service** : version de Samba, niveau fonctionnel AD, ajout et retrait de contrôleurs (DC), profil de sécurité, et démontage. Ces opérations sont **déclaratives** — vous éditez le `SambaDomain` — sauf l'éviction d'un DC mort et le démontage, décrits plus bas.
+The operator evolves a **live** domain: Samba version, AD functional level, adding and removing controllers (DCs), security profile, and teardown. These operations are **declarative** — you edit the `SambaDomain` — except evicting a dead DC and teardown, described below.
 
-## Comment les changements s'appliquent
+## How changes apply
 
-L'opérateur gère chaque DC comme un Pod dédié avec son PVC et son Service, pour piloter chaque contrôleur individuellement. Trois mécanismes gouvernent les opérations qui suivent :
+The operator manages each DC as a dedicated Pod with its PVC and its Service, so it can steer each controller individually. Three mechanisms govern the operations that follow:
 
-- **L'opérateur n'exécute aucune commande dans un DC et ne détient aucune crédential AD.** Il observe chaque DC via une API HTTP en lecture seule servie par l'agent in-pod, et déclenche les actions d'annuaire destructrices en posant des annotations auxquelles l'agent réagit. Voir le [Modèle de sécurité](/security/).
-- **Le redémarrage d'un DC a un seul déclencheur.** Le pod porte une annotation `cnds.dev/spec-hash` qui résume sa configuration (spec du pod, `smb.conf`, révision du certificat TLS). Quand un champ entrant dans ce hash change — image, profil de sécurité, niveau fonctionnel revendiqué, renouvellement de certificat — l'opérateur supprime et recrée le pod (même nom, même PVC, même identité AD). Le volume persiste : le DC redémarre sans reprovision ni rejoin.
-- **Un seul DC est traité à la fois.** La boucle de réconciliation parcourt les DC dans l'ordre et s'arrête au premier qui n'est pas `Ready`. Une mise à niveau par redémarrage est donc un rolling séquentiel : le DC suivant n'est touché qu'une fois le précédent revenu prêt — et, pour un DC joint, la réplication convergée. Un domaine multi-DC reste servi pendant l'opération ; un domaine mono-DC subit une coupure le temps du redémarrage.
+- **The operator runs no command inside a DC and holds no AD credential.** It observes each DC through a read-only HTTP API served by the in-pod agent, and triggers destructive directory actions by setting annotations that the agent reacts to. See the [Security model](/security/).
+- **A DC restart has a single trigger.** The pod carries a `cnds.dev/spec-hash` annotation that summarizes its configuration (pod spec, `smb.conf`, TLS certificate revision). When a field that feeds this hash changes — image, security profile, claimed functional level, certificate renewal — the operator deletes and recreates the pod (same name, same PVC, same AD identity). The volume persists: the DC restarts without reprovision or rejoin.
+- **A single DC is processed at a time.** The reconciliation loop walks the DCs in order and stops at the first one that is not `Ready`. A restart-based upgrade is therefore a sequential rolling: the next DC is touched only once the previous one is back to ready — and, for a joined DC, replication has converged. A multi-DC domain stays served during the operation; a single-DC domain has an outage for the duration of the restart.
 
-:::tip[Épinglez les images par digest]
-Référencez `spec.image` par digest (`…@sha256:…`), pas par tag mutable : le digest garantit qu'un rolling applique l'image voulue et qu'un redémarrage ne tire pas une image différente.
+:::tip[Pin images by digest]
+Reference `spec.image` by digest (`…@sha256:…`), not by a mutable tag: the digest guarantees that a rolling applies the intended image and that a restart does not pull a different image.
 :::
 
-## Mettre à niveau la version de Samba
+## Upgrade the Samba version
 
-La version de Samba est une propriété de l'image du DC ; il n'y a pas de champ « version » séparé. Changez l'image pour mettre Samba à niveau :
+The Samba version is a property of the DC image; there is no separate "version" field. Change the image to upgrade Samba:
 
 ```bash
 kubectl patch sambadomain corp --type=merge \
-  -p '{"spec":{"image":"icr.example.org/cnds/dc@sha256:<nouveau-digest>"}}'
+  -p '{"spec":{"image":"icr.example.org/cnds/dc@sha256:<new-digest>"}}'
 ```
 
-- `spec.image` entre dans le `spec-hash` : chaque DC est recréé avec la nouvelle image, un par un (le suivant attend que le précédent soit `Ready`). Le PVC persiste, le DC redémarre sur sa base existante.
-- **Multi-DC** : rolling séquentiel, le domaine reste servi par les survivants via le Service `corp`. **Mono-DC** : brève coupure.
-- La version effective de chaque DC est exposée par l'agent in-pod (API `/status`, champ `sambaVersion`) ; elle n'apparaît pas dans `status.domainControllers[]`.
+- `spec.image` feeds the `spec-hash`: each DC is recreated with the new image, one by one (the next one waits for the previous one to be `Ready`). The PVC persists, the DC restarts on its existing database.
+- **Multi-DC**: sequential rolling, the domain stays served by the survivors via the `corp` Service. **Single-DC**: brief outage.
+- The effective version of each DC is exposed by the in-pod agent (`/status` API, `sambaVersion` field); it does not appear in `status.domainControllers[]`.
 
-### Garde-fou anti-saut de version
+### Version-skip guardrail
 
-Au démarrage, Samba met à niveau sa base de façon **irréversible**. L'agent garde donc chaque DC avant de lancer le démon : il compare la version du binaire à celle que le volume a fait tourner en dernier (un marqueur sur le PVC) et refuse de démarrer sur :
+At startup, Samba upgrades its database **irreversibly**. The agent therefore guards each DC before launching the daemon: it compares the binary version with the one the volume last ran (a marker on the PVC) and refuses to start on:
 
-- un **saut d'au moins deux releases** (ex. `4.20` → `4.22`) ;
-- une **montée de version majeure** (ex. `4.x` → `5.x`) ;
-- un **downgrade** (base non rétro-compatible).
+- a **skip of at least two releases** (e.g. `4.20` → `4.22`);
+- a **major version bump** (e.g. `4.x` → `5.x`);
+- a **downgrade** (database not backward-compatible).
 
-Un **patch** (`4.21.3` → `4.21.7`) ou **une release de plus** (`4.20` → `4.21`) passent — c'est le rolling normal. Quand c'est bloqué, le DC reste `Ready=False` avec le motif (base vs binaire).
+A **patch** (`4.21.3` → `4.21.7`) or **one release up** (`4.20` → `4.21`) pass — that is the normal rolling. When it is blocked, the DC stays `Ready=False` with the reason (database vs binary).
 
-Deux options :
+Two options:
 
-- **Monter une release à la fois** : `4.20` → `4.21` → `4.22`.
-- **Pour un gros saut assumé**, après lecture des release notes de toutes les versions traversées, forcer avec une annotation :
+- **Go up one release at a time**: `4.20` → `4.21` → `4.22`.
+- **For a deliberate large skip**, after reading the release notes of every version crossed, force it with an annotation:
   ```bash
   kubectl annotate sambadomain corp cnds.dev/allow-version-skip=true
   ```
-  Retirez-la une fois la montée faite. Sans forcer, la méthode recommandée par Samba pour un saut majeur est d'**ajouter un DC sur la version cible puis de démoter l'ancien** ([scale up](#ajouter-des-controleurs-de-domaine-scale-up) / [scale down](#retirer-des-controleurs-de-domaine-scale-down)).
+  Remove it once the bump is done. Without forcing, the method Samba recommends for a major skip is to **add a DC on the target version then demote the old one** ([scale up](#add-domain-controllers-scale-up) / [scale down](#remove-domain-controllers-scale-down)).
 
-La montée de version et la montée de niveau fonctionnel sont indépendantes : un upgrade d'image n'est pas bloqué par le niveau fonctionnel. Vérifiez la réplication (`status.domainControllers[].reachable`, condition `Ready`) entre deux étapes.
+The version bump and the functional-level raise are independent: an image upgrade is not blocked by the functional level. Check replication (`status.domainControllers[].reachable`, `Ready` condition) between steps.
 
-## Monter le niveau fonctionnel
+## Raise the functional level
 
-`spec.functionalLevel` ∈ `2008_R2` · `2012` · `2012_R2` · `2016` (vide = défaut samba-tool, `2008_R2`). Il sert à la création et à la montée d'un domaine existant. AD ne sait pas abaisser un niveau : seule la montée est possible.
+`spec.functionalLevel` ∈ `2008_R2` · `2012` · `2012_R2` · `2016` (empty = samba-tool default, `2008_R2`). It is used at creation and when raising an existing domain. AD cannot lower a level: only raising is possible.
 
-### À la création
+### At creation
 
-`samba-tool domain provision` n'accepte que certains niveaux (`2008_R2` ou `2016`). L'opérateur provisionne au niveau provisionnable le plus proche, puis, si la cible est `2012`/`2012_R2`, monte le domaine jusqu'à elle. Vous obtenez le niveau demandé sans manipulation.
+`samba-tool domain provision` only accepts certain levels (`2008_R2` or `2016`). The operator provisions at the nearest provisionable level, then, if the target is `2012`/`2012_R2`, raises the domain to it. You get the requested level with no manual work.
 
-### Monter un domaine existant
+### Raise an existing domain
 
 ```bash
 kubectl patch sambadomain corp --type=merge -p '{"spec":{"functionalLevel":"2016"}}'
 ```
 
-L'opérateur orchestre, dans cet ordre :
+The operator orchestrates, in this order:
 
-1. **Revendication par rolling** — chaque DC voit son `smb.conf` re-rendu avec `ad dc functional level = <cible>` ; étant dans le `spec-hash`, les DC redémarrent un par un pour annoncer la cible.
-2. **Barrière « plus bas DC ≥ cible »** — l'agent du maître de schéma lit le niveau réel dans l'annuaire (`samba-tool domain level show`, qui reporte le niveau du DC le plus bas) et n'enclenche la montée que lorsque tous les DC annoncent au moins la cible. Un DC pas encore roulé bloque la montée.
-3. **Montée en ligne** — sur le maître de schéma uniquement, trois étapes idempotentes :
+1. **Claim by rolling** — each DC gets its `smb.conf` re-rendered with `ad dc functional level = <target>`; since it is in the `spec-hash`, the DCs restart one by one to announce the target.
+2. **"Lowest DC ≥ target" barrier** — the agent of the schema master reads the actual level from the directory (`samba-tool domain level show`, which reports the level of the lowest DC) and only starts the raise when all DCs announce at least the target. A DC not yet rolled blocks the raise.
+3. **Online raise** — on the schema master only, three idempotent steps:
    ```
    samba-tool domain schemaupgrade --schema=2019
-   samba-tool domain functionalprep --function-level=<cible>
-   samba-tool domain level raise --domain-level=<cible> --forest-level=<cible>
+   samba-tool domain functionalprep --function-level=<target>
+   samba-tool domain level raise --domain-level=<target> --forest-level=<target>
    ```
-   Le domaine et la forêt sont montés ensemble. C'est une opération d'annuaire en ligne, sans redémarrage : seule la revendication de l'étape 1 a redémarré les DC.
+   The domain and the forest are raised together. This is an online directory operation, with no restart: only the step-1 claim restarted the DCs.
 
-### Suivi
+### Tracking
 
-| Élément | Signification |
+| Element | Meaning |
 | --- | --- |
-| `status.functionalLevel` | Niveau courant lu dans l'annuaire. Monte vers `spec.functionalLevel` une fois tous les DC roulés. |
-| Condition `RaisingFunctionalLevel` | `True`/`Raising` pendant la montée ; `False`/`AtTarget` une fois atteint ; `False`/`DowngradeRejected` si on demande un niveau inférieur. |
+| `status.functionalLevel` | Current level read from the directory. Rises toward `spec.functionalLevel` once all DCs are rolled. |
+| `RaisingFunctionalLevel` condition | `True`/`Raising` during the raise; `False`/`AtTarget` once reached; `False`/`DowngradeRejected` if a lower level is requested. |
 
-:::caution[La montée est irréversible]
-AD ne redescend pas de niveau fonctionnel. Demander un niveau inférieur au courant est refusé (`RaisingFunctionalLevel = DowngradeRejected`) sans rien tenter.
+:::caution[The raise is irreversible]
+AD does not go back down a functional level. Requesting a level lower than the current one is refused (`RaisingFunctionalLevel = DowngradeRejected`) without attempting anything.
 
-Tant que `RaisingFunctionalLevel = True`, l'opérateur suspend l'éviction d'un DC mort et le scale-down gracieux : retirer un DC pendant le rolling abaisserait le plancher. Ne supprimez pas non plus un pod DC à la main pendant une montée. Tout reprend une fois la cible atteinte.
+As long as `RaisingFunctionalLevel = True`, the operator suspends eviction of a dead DC and graceful scale-down: removing a DC during the rolling would lower the floor. Also do not delete a DC pod by hand during a raise. Everything resumes once the target is reached.
 :::
 
-## Ajouter des contrôleurs de domaine (scale up)
+## Add domain controllers (scale up)
 
-Le multi-DC se déclare via `spec.dcs[]`, une liste de jeux de DC (`DCSet`). `spec.dcs` vide = un DC par défaut nommé `dc` (`rdc` pour un domaine restauré). Total plafonné à **7 DC**, tous jeux confondus.
+Multi-DC is declared via `spec.dcs[]`, a list of DC sets (`DCSet`). An empty `spec.dcs` = one default DC named `dc` (`rdc` for a restored domain). Total capped at **7 DCs** across all sets.
 
-Pour la haute disponibilité, prévoyez au moins 2 DC : un `PodDisruptionBudget` (`<domaine>-dc-pdb`, `maxUnavailable=1`, posé dès que le domaine est multi-DC) garantit qu'un seul DC est indisponible à la fois, donc le domaine reste servi pendant un rolling ou une panne de nœud. Un domaine mono-DC n'a pas de HA.
+For high availability, plan for at least 2 DCs: a `PodDisruptionBudget` (`<domain>-dc-pdb`, `maxUnavailable=1`, set as soon as the domain is multi-DC) guarantees that a single DC is unavailable at a time, so the domain stays served during a rolling or a node failure. A single-DC domain has no HA.
 
 ```yaml
 spec:
   dcs:
-    - name: dc                 # label DNS, ≤13 car. (le NetBIOS est <NAME>-<n> en majuscules)
-      count: 2                 # 2 DC dans ce jeu : dc-0, dc-1
-      placement:               # optionnel : nodeSelector/affinity/tolerations/topologySpread/networks
+    - name: dc                 # DNS label, ≤13 chars (the NetBIOS is <NAME>-<n> in uppercase)
+      count: 2                 # 2 DCs in this set: dc-0, dc-1
+      placement:               # optional: nodeSelector/affinity/tolerations/topologySpread/networks
         topologySpreadConstraints: [...]
     - name: edge
       count: 1
-      roles: [pdc, rid]        # épingler des rôles FSMO — jeu count==1 uniquement
+      roles: [pdc, rid]        # pin FSMO roles — count==1 set only
       storage:
         storageClassName: fast-block
         size: 4Gi
 ```
 
-Pour scale up : augmentez le `count` d'un jeu, ou ajoutez un `DCSet`.
+To scale up: increase a set's `count`, or add a `DCSet`.
 
-- **Join séquentiel** — le DC racine (index global 0) provisionne ; chaque DC supplémentaire joint le domaine une fois le précédent prêt. Le nouveau pod résout le DNS via le DC racine (seed), puis l'agent fait un join Kerberos (`kinit Administrator@REALM`, le profil `Hardened` interdisant NTLM, puis `samba-tool domain join … --use-kerberos=required`). Le mot de passe admin reste dans le pod.
-- **DNS** — le join enregistre d'abord l'IP du pod ; l'agent la remplace par l'adresse du Service (`net ads dns register`), stable, comme à la provision.
-- **Barrière de réplication** — un DC joint porte une *readiness gate* `cnds.dev/replicated` : il reste hors du Service round-robin tant que `samba-tool drs showrepl` n'est pas convergé (condition `Ready=False`/`ReplicationConverging`). Un DC qui rattrape son retard ne reçoit pas de trafic.
-- **Additif, zéro coupure** — les DC existants ne sont pas touchés ; le domaine reste servi.
+- **Sequential join** — the root DC (global index 0) provisions; each additional DC joins the domain once the previous one is ready. The new pod resolves DNS via the root DC (seed), then the agent does a Kerberos join (`kinit Administrator@REALM`, the `Hardened` profile forbidding NTLM, then `samba-tool domain join … --use-kerberos=required`). The admin password stays in the pod.
+- **DNS** — the join first registers the pod IP; the agent replaces it with the Service address (`net ads dns register`), which is stable, as at provision.
+- **Replication barrier** — a joined DC carries a *readiness gate* `cnds.dev/replicated`: it stays out of the round-robin Service as long as `samba-tool drs showrepl` has not converged (condition `Ready=False`/`ReplicationConverging`). A DC catching up receives no traffic.
+- **Additive, zero outage** — existing DCs are not touched; the domain stays served.
 
-### Rôles FSMO
+### FSMO roles
 
-Les sept rôles plaçables sont `schema`, `naming`, `pdc`, `rid`, `infrastructure`, `domaindns`, `forestdns`. Par défaut ils sont répartis de façon déterministe entre les DC ; `spec.dcs[].roles[]` épingle un rôle sur le DC local-0 d'un jeu (jeu `count==1` obligatoire). Chaque agent calcule le même plan et tire vers lui les rôles qui lui reviennent par `samba-tool fsmo transfer` (les deux rôles DNS basculent en `fsmo seize --force` quand un transfert bute sur `LDAP_INSUFFICIENT_ACCESS`). La convergence se rejoue chaque minute.
+The seven placeable roles are `schema`, `naming`, `pdc`, `rid`, `infrastructure`, `domaindns`, `forestdns`. By default they are distributed deterministically across the DCs; `spec.dcs[].roles[]` pins a role on the local-0 DC of a set (`count==1` set required). Each agent computes the same plan and pulls toward itself the roles that belong to it via `samba-tool fsmo transfer` (the two DNS roles switch to `fsmo seize --force` when a transfer hits `LDAP_INSUFFICIENT_ACCESS`). Convergence is replayed every minute.
 
-Le placement FSMO par transfert exige l'accès annuaire : il ne tourne que sur les DC en mode `Managed`. En `Detached`, l'opérateur ne touche pas aux rôles.
+FSMO placement by transfer requires directory access: it only runs on DCs in `Managed` mode. In `Detached`, the operator does not touch the roles.
 
-`status.domainControllers[]` donne, par DC : `name` (le Pod), `hostname` (dNSHostName), `netbiosName`, `ready`, `provisioned`, `address`, `fsmoRoles` (lu en direct), `reachable`. Les pods portent aussi des labels `fsmo.cnds.dev/<role>=true`. Voir [Nommage et identité AD](/naming-identity/).
+`status.domainControllers[]` gives, per DC: `name` (the Pod), `hostname` (dNSHostName), `netbiosName`, `ready`, `provisioned`, `address`, `fsmoRoles` (read live), `reachable`. The pods also carry labels `fsmo.cnds.dev/<role>=true`. See [Naming and AD identity](/naming-identity/).
 
-**Validation** (refus avec `Ready=False`) : noms de jeux dupliqués, rôle épinglé sur un jeu `count>1`, rôle épinglé deux fois, rôle inconnu, total > 7.
+**Validation** (refusal with `Ready=False`): duplicate set names, role pinned on a `count>1` set, role pinned twice, unknown role, total > 7.
 
-## Retirer des contrôleurs de domaine (scale down)
+## Remove domain controllers (scale down)
 
-Il n'y a jamais d'auto-démotion : `samba-tool domain demote` exige des droits Domain-Admin que le compte machine du pod n'a pas, et aucune crédential admin n'est livrée aux DC. Deux chemins :
+There is never any auto-demotion: `samba-tool domain demote` requires Domain-Admin rights that the pod's machine account does not have, and no admin credential is delivered to the DCs. Two paths:
 
-### Scale-down gracieux (déclaratif)
+### Graceful scale-down (declarative)
 
-Baissez le `count` d'un jeu ou retirez un `DCSet`. L'opérateur traite un DC excédentaire à la fois :
+Lower a set's `count` or remove a `DCSet`. The operator processes one surplus DC at a time:
 
-1. **Transfert des rôles FSMO** vers un survivant pendant que le DC sortant est encore vivant (gracieux). Le domaine affiche `Ready=False`/`ScalingDown` tant que le DC sortant détient un rôle.
-2. Une fois le DC sans rôle, l'opérateur le passe au flux d'éviction (il pose lui-même les annotations ci-dessous) ; un survivant nettoie ses métadonnées AD localement contre `sam.ldb` — le seul mécanisme qui n'exige ni crédential admin ni authentification élevée.
+1. **Transfer of the FSMO roles** to a survivor while the outgoing DC is still alive (graceful). The domain shows `Ready=False`/`ScalingDown` as long as the outgoing DC holds a role.
+2. Once the DC is role-free, the operator moves it to the eviction flow (it sets the annotations below itself); a survivor cleans up its AD metadata locally against `sam.ldb` — the only mechanism that requires neither an admin credential nor elevated authentication.
 
-### Éviction d'un DC mort (annotation, manuel)
+### Evicting a dead DC (annotation, manual)
 
-Pour retirer un DC qui ne reviendra pas (nœud perdu, volume détruit), réduisez **d'abord** le jeu/`count` pour que ce DC ne soit plus désiré (sinon la boucle le recrée), puis posez les deux annotations sur le `SambaDomain` :
+To remove a DC that will not come back (lost node, destroyed volume), **first** reduce the set/`count` so that this DC is no longer desired (otherwise the loop recreates it), then set both annotations on the `SambaDomain`:
 
 ```bash
 kubectl annotate sambadomain corp \
@@ -148,124 +148,124 @@ kubectl annotate sambadomain corp \
   cnds.dev/evict-confirm=yes-i-really-mean-it
 ```
 
-- **Garde-fous** : l'opérateur n'agit que si `evict-confirm` vaut exactement `yes-i-really-mean-it` et que la cible n'est plus un DC désiré. Il supprime d'abord le pod cible (pour qu'un DC vivant ne re-réplique pas son objet serveur), puis procède.
-- **Côté survivant** : seul l'agent du DC `-0` agit, et il refuse de s'évincer lui-même. Il refuse aussi d'évincer un nom dont le set n'est pas déclaré dans `spec.dcs` : `remove-other-dead-server` étant destructif, un nom étranger ou une coquille ne peut pas viser un DC joint à la main ou un autre domaine. Il seize les rôles FSMO du mort, exécute `samba-tool domain demote --remove-other-dead-server=<NETBIOS> -H sam.ldb`, et vérifie que l'objet serveur a disparu avant de signaler l'éviction (un mort encore vivant re-réplique son objet → retry).
-    - Pour retirer un set entier, gardez-le déclaré dans `spec.dcs` (quitte à baisser son `count`) jusqu'à l'éviction de son dernier membre ; ne supprimez l'entrée qu'ensuite.
-- L'opérateur supprime ensuite Pod, PVC et Service de la cible, la retire du statut, efface les annotations et émet un Event `DCEvicted`.
+- **Guardrails**: the operator acts only if `evict-confirm` is exactly `yes-i-really-mean-it` and the target is no longer a desired DC. It first deletes the target pod (so that a live DC does not re-replicate its server object), then proceeds.
+- **On the survivor side**: only the agent of DC `-0` acts, and it refuses to evict itself. It also refuses to evict a name whose set is not declared in `spec.dcs`: since `remove-other-dead-server` is destructive, a foreign name or a typo cannot target a hand-joined DC or another domain. It seizes the dead DC's FSMO roles, runs `samba-tool domain demote --remove-other-dead-server=<NETBIOS> -H sam.ldb`, and verifies that the server object has disappeared before reporting the eviction (a dead DC still alive re-replicates its object → retry).
+    - To remove an entire set, keep it declared in `spec.dcs` (even if you lower its `count`) until its last member is evicted; only remove the entry afterward.
+- The operator then deletes the target's Pod, PVC and Service, removes it from the status, clears the annotations and emits a `DCEvicted` Event.
 
-:::caution[Le DC racine ne s'évince pas]
-Évincer le DC racine (`…-0`, celui qui a provisionné) n'est pas supporté dans cette version. Retirez les DC d'index supérieur.
+:::caution[The root DC is not evicted]
+Evicting the root DC (`…-0`, the one that provisioned) is not supported in this version. Remove higher-index DCs.
 :::
 
-## Changer le profil de sécurité
+## Change the security profile
 
-`spec.security.profile` (`Hardened` par défaut, ou `Compatible`) et `spec.security.overrides` (paramètres `smb.conf` `[global]` bruts par-dessus le profil). Voir le [Modèle de sécurité](/security/) et [SambaDomain](/reference/sambadomain/#profil-de-securite) pour le détail des paramètres.
+`spec.security.profile` (`Hardened` by default, or `Compatible`) and `spec.security.overrides` (raw `smb.conf` `[global]` parameters on top of the profile). See the [Security model](/security/) and [SambaDomain](/reference/sambadomain/#security-profile) for the parameter details.
 
-- Un changement de profil ou d'override re-rend le `smb.conf` → `spec-hash` → redémarrage des DC (rolling en multi-DC). Ce n'est pas un rechargement à chaud.
-- Un override qui contredit `Hardened` est appliqué, mais lève la condition `SecurityProfileWeakened` (message = les paramètres affaiblis) et un Event `Warning`.
-- Un paramètre géré par l'opérateur (realm, netbios, rôle serveur, chemins TLS, `dns update command`, port drsuapi…) ne peut pas être surchargé : le domaine passe `Ready=False`/`InvalidConfiguration` jusqu'à correction.
+- A profile or override change re-renders the `smb.conf` → `spec-hash` → DC restart (rolling in multi-DC). This is not a hot reload.
+- An override that contradicts `Hardened` is applied, but raises the `SecurityProfileWeakened` condition (message = the weakened parameters) and a `Warning` Event.
+- A parameter managed by the operator (realm, netbios, server role, TLS paths, `dns update command`, drsuapi port…) cannot be overridden: the domain goes `Ready=False`/`InvalidConfiguration` until corrected.
 
-## Disponibilité (multi-DC)
+## Availability (multi-DC)
 
-- **PodDisruptionBudget** `<domaine>-dc-pdb`, `maxUnavailable=1` — créé uniquement en multi-DC ; un drain de nœud ne descend qu'un DC à la fois. Il protège les évictions de nœud, pas les redémarrages que l'opérateur déclenche lui-même. Absent (et supprimé) en mono-DC.
-- **Anti-affinité par défaut** : pour un jeu `count>1` sans `placement.affinity` propre, l'opérateur ajoute une anti-affinité souple (préférée) sur `kubernetes.io/hostname`, pour étaler les réplicas sur les nœuds. Dès que le jeu fixe sa propre `placement.affinity`, c'est elle qui prime.
-- **Service du domaine** : le Service `corp` fait du round-robin sur les DC prêts ; `status.dns.nameservers` pointe les clients vers eux.
-- **`DNSRegistered`** est une condition séparée de `Ready` : un souci d'enregistrement DNS est visible sans sortir du Service un DC par ailleurs fonctionnel.
+- **PodDisruptionBudget** `<domain>-dc-pdb`, `maxUnavailable=1` — created only in multi-DC; a node drain takes down only one DC at a time. It protects node evictions, not the restarts the operator triggers itself. Absent (and deleted) in single-DC.
+- **Default anti-affinity**: for a `count>1` set without its own `placement.affinity`, the operator adds a soft (preferred) anti-affinity on `kubernetes.io/hostname`, to spread the replicas across nodes. As soon as the set sets its own `placement.affinity`, that one takes precedence.
+- **Domain Service**: the `corp` Service round-robins over the ready DCs; `status.dns.nameservers` points the clients to them.
+- **`DNSRegistered`** is a condition separate from `Ready`: a DNS registration issue is visible without removing an otherwise functional DC from the Service.
 
 ## Hibernation
 
-L'hibernation libère le compute d'un domaine ou d'un composant tout en gardant son état sur disque — comme l'hibernation de CloudNativePG. Vous mettez un déploiement en pause (nuit, week-end, environnement de démo) sans le détruire ni le reprovisionner : au réveil, il repart de ses volumes existants, sans restauration ni rejoin.
+Hibernation frees the compute of a domain or a component while keeping its state on disk — like CloudNativePG hibernation. You pause a deployment (overnight, weekends, a demo environment) without destroying or reprovisioning it: on wake-up it restarts from its existing volumes, with no restore and no rejoin.
 
-### Domaine entier
+### Whole domain
 
-`spec.hibernation` sur le `SambaDomain` est un booléen **tout-ou-rien** : il hiberne tous les contrôleurs du domaine à la fois (pas de « certains DC en service, d'autres en pause »).
-
-```yaml
-spec:
-  hibernation: true
-```
-
-Quand il passe à `true`, l'opérateur :
-
-- supprime les **pods** de tous les DC ;
-- conserve leurs **PVC**, **Services** et **certificats** TLS ;
-- vide `status.domainControllers`, passe `status.health` à `Hibernated` et pose la condition `Hibernated = True` ; le domaine passe `Ready = False`/`Hibernated`.
-
-Remettez `spec.hibernation` à `false` (ou retirez le champ) pour réveiller le domaine : chaque DC est recréé avec le même nom, le même PVC et la même identité AD, et redémarre sur sa base existante — exactement comme un redémarrage par `spec-hash`, sans reprovision ni rejoin. En multi-DC, les DC reviennent dans l'ordre ; le join séquentiel ne rejoue pas, puisque les volumes sont déjà joints. Au réveil, `status.health` passe brièvement `Critical` (aucun DC ne sert encore) puis `OK`.
-
-L'hibernation du domaine ne cascade pas vers les composants membres (SambaFileServer, SambaRadius…) : hibernez-les séparément si besoin.
-
-### Composant membre
-
-Chaque composant à pods porte le même champ `spec.hibernation` : `SambaFileServer`, `SambaRadius`, `SambaCertEnrollment`, `UpdateServer`, et la passerelle d'un `SambaFederation`.
+`spec.hibernation` on the `SambaDomain` is an **all-or-nothing** boolean: it hibernates every controller of the domain at once (not "some DCs up, some paused").
 
 ```yaml
 spec:
   hibernation: true
 ```
 
-- **Composants servis par un Deployment** (RADIUS, enrôlement, serveur de mises à jour, passerelle de fédération) : l'opérateur **met les réplicas à zéro**. Le Deployment, le Service et la configuration restent.
-- **SambaFileServer** (pod dédié, comme un DC) : l'opérateur **supprime le pod** et **garde les PVC** des partages. Au réveil, le pod est recréé sur ses volumes.
+When it turns `true`, the operator:
 
-Dans les deux cas la condition `Hibernated` reflète l'état (`True` en pause, `False`/`Running` en service) et remettre `spec.hibernation` à `false` réveille le composant.
+- deletes the **pods** of all DCs;
+- keeps their **PVCs**, **Services** and TLS **certificates**;
+- clears `status.domainControllers` and sets the `Hibernated = True` condition; the domain goes `Ready = False`/`Hibernated`.
 
-Un site RODC (`SambaDomainRO`) porte aussi `spec.hibernation` : comme un domaine, ses pods RODC sont supprimés et leurs PVC, Services et certificats gardés (le credential de join matérialisé est retiré). Le site repart de ses volumes au réveil, sans rejoin.
+Set `spec.hibernation` back to `false` (or drop the field) to wake the domain: each DC is recreated with the same name, PVC and AD identity, and restarts on its existing database — exactly like a `spec-hash` restart, with no reprovision or rejoin. In multi-DC the DCs come back in order; the sequential join does not replay, since the volumes are already joined.
 
-## Démontage (teardown)
+Domain hibernation does not cascade to the member components (SambaFileServer, SambaRadius…): hibernate those separately if needed.
 
-Chaque ressource CNDS porte le finalizer `cnds.dev/finalizer`. À la suppression d'un `SambaDomain`, l'opérateur supprime les Pods, Services, ConfigMaps, certificats et Secrets TLS des DC. Le PVC et le Secret admin ne sont supprimés que si `reclaimPolicy: Delete` ; sinon ils survivent ([`Retain`](/reference/sambadomain/)).
+### Member component
 
-Ordre à respecter :
+Every pod-backed component carries the same `spec.hibernation` field: `SambaFileServer`, `SambaRadius`, `SambaCertEnrollment`, `UpdateServer`, and the gateway of a `SambaFederation`.
 
-1. **Supprimez les CR CNDS pendant que l'opérateur tourne encore**, pour que les finalizers s'exécutent : d'abord les objets d'annuaire et features, puis les domaines.
+```yaml
+spec:
+  hibernation: true
+```
+
+- **Deployment-backed components** (RADIUS, enrollment, update server, federation gateway): the operator **scales the replicas to zero**. The Deployment, Service and configuration stay.
+- **SambaFileServer** (a dedicated pod, like a DC): the operator **deletes the pod** and **keeps the share PVCs**. On wake-up the pod is recreated on its volumes.
+
+In both cases the `Hibernated` condition reflects the state (`True` while paused, `False`/`Running` while serving) and setting `spec.hibernation` back to `false` wakes the component.
+
+An RODC site (`SambaDomainRO`) also carries `spec.hibernation`: like a domain, its RODC pods are deleted and their PVCs, Services and certificates kept (the materialized join credential is dropped). The site restarts from its volumes on wake-up, with no rejoin.
+
+## Teardown
+
+Each CNDS resource carries the `cnds.dev/finalizer` finalizer. When a `SambaDomain` is deleted, the operator deletes the DCs' Pods, Services, ConfigMaps, certificates and TLS Secrets. The PVC and the admin Secret are deleted only if `reclaimPolicy: Delete`; otherwise they survive ([`Retain`](/reference/sambadomain/)).
+
+Order to follow:
+
+1. **Delete the CNDS CRs while the operator is still running**, so that the finalizers execute: first the directory and feature objects, then the domains.
    ```bash
    kubectl -n <ns> delete sambafileservers,sambadomainbackups,sambatrustedcas,\
      sambagrouppolicies,sambausers,sambagroups,sambaorganizationalunits,sambadnsrecords --all
    kubectl -n <ns> delete sambadomains --all
    ```
 2. `helm uninstall cnds -n cnds-system`.
-3. Supprimez les namespaces.
+3. Delete the namespaces.
 
-Helm ne met à jour les CRD qu'à la première installation ; en upgrade, il ne les touche pas. Après un changement de schéma, appliquez-les explicitement : `kubectl apply --server-side -f charts/cnds/crds/`.
+Helm only updates the CRDs on the first install; on upgrade, it does not touch them. After a schema change, apply them explicitly: `kubectl apply --server-side -f charts/cnds/crds/`.
 
-### Échappatoire : strip-finalizers
+### Escape hatch: strip-finalizers
 
-Désinstaller l'opérateur alors que des CR existent encore coincerait la suppression des namespaces, puisque les finalizers sont effacés par l'agent ou l'opérateur qu'on retire — d'où l'étape 1, supprimer les CR tant que l'opérateur tourne. Si une suppression reste malgré tout coincée, la sous-commande `/manager strip-finalizers` retire tous les finalizers `cnds.dev/*` de toutes les CR CNDS des namespaces surveillés, en *last-write-wins*.
+Uninstalling the operator while CRs still exist would wedge the deletion of the namespaces, since the finalizers are cleared by the agent or operator being removed — hence step 1, deleting the CRs while the operator is running. If a deletion stays wedged despite this, the `/manager strip-finalizers` subcommand removes all `cnds.dev/*` finalizers from every CNDS CR in the watched namespaces, in *last-write-wins*.
 
-C'est une échappatoire manuelle, à lancer sciemment en dernier recours : elle n'est pas câblée en hook Helm `pre-delete`.
+This is a manual escape hatch, to run knowingly as a last resort: it is not wired as a Helm `pre-delete` hook.
 
-:::danger[Le démontage détruit l'AD]
-Il détruit le domaine, et les volumes si `reclaimPolicy: Delete`. **Sauvegardez avant** ([SambaDomainBackup](/reference/backup/)). Le démontage est une suppression explicite des CR puis des finalizers, dans l'ordre ci-dessus.
+:::danger[Teardown destroys the AD]
+It destroys the domain, and the volumes if `reclaimPolicy: Delete`. **Back up first** ([SambaDomainBackup](/reference/backup/)). Teardown is an explicit deletion of the CRs then the finalizers, in the order above.
 :::
 
-## Ce qui déclenche quoi
+## What triggers what
 
-| Changement | Effet | Coupure ? |
+| Change | Effect | Outage? |
 | --- | --- | --- |
-| `spec.image` | Recréation des pods DC, un par un | Multi-DC : non · Mono-DC : brève |
-| `spec.functionalLevel` (montée) | Rolling de revendication puis montée en ligne | Rolling (par DC) |
-| `spec.functionalLevel` (baisse) | Refusé (`DowngradeRejected`), no-op | — |
-| `spec.dcs[].count` ↑ / nouveau jeu | Join additif, réplication puis entrée en service | Non |
-| `spec.dcs[].count` ↓ / jeu retiré | Transfert FSMO puis retrait gracieux, un DC à la fois | Non |
-| Annotations `evict-dc` + `evict-confirm` | Éviction d'un DC mort (seize FSMO + remove-dead-server) | Non |
-| `spec.security.*` | Recréation des pods DC (rolling) | Multi-DC : non · Mono-DC : brève |
-| `spec.hibernation` (domaine ou composant) | Pods supprimés / réplicas à zéro ; PVC, Services et config gardés | Oui, pause voulue (réveil au retrait du champ) |
-| Suppression du `SambaDomain` | Finalizer : nettoyage ; PVC/Secret selon `reclaimPolicy` | Terminal |
+| `spec.image` | Recreation of the DC pods, one by one | Multi-DC: no · Single-DC: brief |
+| `spec.functionalLevel` (raise) | Claim rolling then online raise | Rolling (per DC) |
+| `spec.functionalLevel` (lower) | Refused (`DowngradeRejected`), no-op | — |
+| `spec.dcs[].count` ↑ / new set | Additive join, replication then entry into service | No |
+| `spec.dcs[].count` ↓ / set removed | FSMO transfer then graceful removal, one DC at a time | No |
+| Annotations `evict-dc` + `evict-confirm` | Eviction of a dead DC (FSMO seize + remove-dead-server) | No |
+| `spec.security.*` | Recreation of the DC pods (rolling) | Multi-DC: no · Single-DC: brief |
+| `spec.hibernation` (domain or component) | Pods deleted / replicas to zero; PVCs, Services and config kept | Yes, intended pause (wake by dropping the field) |
+| Deletion of the `SambaDomain` | Finalizer: cleanup; PVC/Secret per `reclaimPolicy` | Terminal |
 
-## Dépannage : un DC ne démarre pas
+## Troubleshooting: a DC does not start
 
-Le domaine publie son état dans son statut — commencez par là :
+The domain publishes its state in its status — start there:
 
 ```
 kubectl -n ad describe sambadomain corp
 ```
 
-- **`status.health` / `healthMessage`** et **`status.domainControllers[]`** (`ready`, `reachable`, `provisioned`) donnent l'état par DC.
-- La condition **`Ready`** porte la raison du blocage, par exemple : `WaitingForPod`, `WaitingForCertificate` (cert-manager n'a pas émis le certificat LDAPS), `AdminSecretMissing`, `InvalidConfiguration`, ou **`DataLoss`** (le volume du dernier DC a disparu → [restaurer une sauvegarde](/reference/backup/#restauration)).
+- **`status.health` / `healthMessage`** and **`status.domainControllers[]`** (`ready`, `reachable`, `provisioned`) give the per-DC state.
+- The **`Ready`** condition carries the reason for the block, for example: `WaitingForPod`, `WaitingForCertificate` (cert-manager has not issued the LDAPS certificate), `AdminSecretMissing`, `InvalidConfiguration`, or **`DataLoss`** (the last DC's volume disappeared → [restore a backup](/reference/backup/#restauration)).
 
-Selon le symptôme :
+Depending on the symptom:
 
-- **Pod bloqué en `Init` / `CrashLoopBackOff`** : un init container échoue — `kubectl -n ad describe pod <dc>` (events) et `kubectl -n ad logs <dc> -c <init>`. Un enrôlement du certificat KDC en échec est aussi remonté sur la condition `KDCCertificate` du domaine.
-- **Le DC refuse de démarrer après un changement d'`spec.image`** avec un message de version : c'est le [garde-fou anti-saut de version](#garde-fou-anti-saut-de-version). Montez une release à la fois, ou forcez avec `allow-version-skip`.
-- **Le DC refuse de démarrer après une restauration** avec un message *functional level* : la base restaurée est à un niveau supérieur à `spec.functionalLevel` ; alignez `spec.functionalLevel` sur celui de la sauvegarde.
-- **Mono-DC avec `DataLoss`** et pas de sauvegarde : le volume est perdu ; l'opérateur ne reprovisionne jamais — une restauration est nécessaire.
+- **Pod stuck in `Init` / `CrashLoopBackOff`**: an init container fails — `kubectl -n ad describe pod <dc>` (events) and `kubectl -n ad logs <dc> -c <init>`. A failed KDC certificate enrollment is also surfaced on the domain's `KDCCertificate` condition.
+- **The DC refuses to start after an `spec.image` change** with a version message: this is the [version-skip guardrail](#version-skip-guardrail). Go up one release at a time, or force with `allow-version-skip`.
+- **The DC refuses to start after a restore** with a *functional level* message: the restored database is at a level higher than `spec.functionalLevel`; align `spec.functionalLevel` with that of the backup.
+- **Single-DC with `DataLoss`** and no backup: the volume is lost; the operator never reprovisions — a restore is required.

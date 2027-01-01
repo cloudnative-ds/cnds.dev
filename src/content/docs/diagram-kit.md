@@ -1,32 +1,32 @@
 ---
-title: "Kit de schémas (draw.io, Excalidraw)"
+title: "Diagram kit (draw.io, Excalidraw)"
 ---
 
-Utilisez les **icônes CNDS** — une par ressource (CRD) — dans vos propres schémas d'architecture. Les bibliothèques ci-dessous s'importent en un clic dans draw.io et Excalidraw ; les icônes brutes (SVG/PNG) et les logos sont fournis pour tout autre outil.
+Use the **CNDS icons** — one per resource (CRD) — in your own architecture diagrams. The libraries below import in one click into draw.io and Excalidraw; the raw icons (SVG/PNG) and logos are provided for any other tool.
 
-👉 **[Aperçu de toutes les icônes](/kit/apercu.html)**
+👉 **[Preview of all icons](/kit/apercu.html)**
 
 ## draw.io (diagrams.net)
 
-Téléchargez les bibliothèques :
+Download the libraries:
 
-- <a href="/kit/drawio/cnds-icons.xml" download><code>cnds-icons.xml</code></a> — les 23 icônes de ressources.
-- <a href="/kit/drawio/cnds-logos.xml" download><code>cnds-logos.xml</code></a> — les logos et variantes.
+- <a href="/kit/drawio/cnds-icons.xml" download><code>cnds-icons.xml</code></a> — the 23 resource icons.
+- <a href="/kit/drawio/cnds-logos.xml" download><code>cnds-logos.xml</code></a> — the logos and variants.
 
-Puis, dans draw.io : **File → Open Library from → Device…** et choisissez le `.xml`. Les icônes apparaissent dans le panneau de formes à gauche ; glissez-les sur le canevas.
+Then, in draw.io: **File → Open Library from → Device…** and pick the `.xml`. The icons appear in the shapes panel on the left; drag them onto the canvas.
 
 ## Excalidraw
 
 - <a href="/kit/excalidraw/cnds-icons.excalidrawlib" download><code>cnds-icons.excalidrawlib</code></a>
 
-Dans Excalidraw : ouvrez le panneau **Library** (en haut à droite) → **Load**, et sélectionnez le fichier ; ou **glissez-déposez** le `.excalidrawlib` sur le canevas. Les icônes rejoignent votre bibliothèque.
+In Excalidraw: open the **Library** panel (top right) → **Load**, and select the file; or **drag and drop** the `.excalidrawlib` onto the canvas. The icons join your library.
 
-## Autres outils (SVG / PNG / logos / tokens)
+## Other tools (SVG / PNG / logos / tokens)
 
-- **Icônes** : [SVG](/kit/icons/svg/) · [PNG](/kit/icons/png/) (noms = `samba-domain.svg`, `update-server.svg`, … un par CRD).
-- **Logos** : [SVG](/kit/logo/svg/) (lockups clair/sombre) et [PNG](/kit/logo/png/) (heptagone nuit/bleu/contour, plusieurs tailles).
-- **Tokens de design** : <a href="/kit/tokens/tokens.json" download><code>tokens.json</code></a> · <a href="/kit/tokens/tokens.css" download><code>tokens.css</code></a> (couleurs des familles).
+- **Icons**: [SVG](/kit/icons/svg/) · [PNG](/kit/icons/png/) (names = `samba-domain.svg`, `update-server.svg`, … one per CRD).
+- **Logos**: [SVG](/kit/logo/svg/) (light/dark lockups) and [PNG](/kit/logo/png/) (night/blue/outline heptagon, several sizes).
+- **Design tokens**: <a href="/kit/tokens/tokens.json" download><code>tokens.json</code></a> · <a href="/kit/tokens/tokens.css" download><code>tokens.css</code></a> (family colors).
 
 ## Usage
 
-Ces icônes et logos sont fournis pour **documenter et schématiser** des déploiements CNDS. Les noms de produits Microsoft qu'elles évoquent restent des marques de Microsoft — voir la page [propriété intellectuelle et licences](/legal/).
+These icons and logos are provided to **document and diagram** CNDS deployments. The Microsoft product names they evoke remain trademarks of Microsoft — see the [IP & licenses](/legal/).

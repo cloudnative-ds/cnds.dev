@@ -2,53 +2,53 @@
 title: "CNDS"
 ---
 
-**CNDS** — *Cloud Native Directory Services* — fait tourner un annuaire d'entreprise compatible Active Directory sur Kubernetes. Le domaine, ses contrôleurs, ses utilisateurs et tout l'écosystème autour (serveurs de fichiers, GPO, PKI, RADIUS, fédération) se décrivent en ressources Kubernetes. Vos postes Windows et Linux s'y joignent et s'y authentifient comme sur un AD Microsoft.
+**CNDS** — *Cloud Native Directory Services* — runs an Active-Directory-compatible enterprise directory on Kubernetes. The domain, its controllers, its users and the whole ecosystem around them (file servers, GPOs, PKI, RADIUS, federation) are described as Kubernetes resources. Your Windows and Linux workstations join it and authenticate against it just as they would with a Microsoft AD.
 
-Bâti sur Samba. Durci par défaut : LDAPS, PKINIT, NTLM désactivé.
+Built on Samba. Hardened by default: LDAPS, PKINIT, NTLM disabled.
 
-:::note[À lire avant usage]
-CNDS interopère avec des produits et protocoles Microsoft. Les **marques**, la **responsabilité des licences Microsoft** et la **base protocolaire** (spécifications publiques, pas de rétro-ingénierie) sont détaillées dans la page [propriété intellectuelle et licences](/legal/).
+:::note[Read before use]
+CNDS interoperates with Microsoft products and protocols. **Trademarks**, **Microsoft licensing responsibility** and the **protocol basis** (public specifications, no reverse engineering) are detailed in the [IP & licenses](/legal/).
 :::
 
-## Fonctionnalités
+## Features
 
-- Domaines à un ou plusieurs contrôleurs, avec ajout de DC et montées de version — Samba, niveau fonctionnel — sans interruption ni reprovisionnement.
-- Gestion déclarative de l'annuaire : utilisateurs, groupes, unités d'organisation, enregistrements DNS et politiques de mot de passe.
-- Serveurs de fichiers SMB, GPO, PKI (AD CS), RADIUS 802.1X et fédération d'identité, chacun décrit par une ressource dédiée.
-- Migration d'un AD Windows existant : jointure de la forêt, réplication et bascule des rôles FSMO.
-- Administration en `kubectl`, en YAML ou depuis la [console web](/console-web/).
+- Domains with one or several controllers, with DC addition and version upgrades — Samba, functional level — without downtime or reprovisioning.
+- Declarative management of the directory: users, groups, organizational units, DNS records and password policies.
+- SMB file servers, GPOs, PKI (AD CS), 802.1X RADIUS and identity federation, each described by a dedicated resource.
+- Migration of an existing Windows AD: joining the forest, replication and FSMO role transfer.
+- Administration with `kubectl`, in YAML or from the [web console](/console-web/).
 
-## Capacités
+## Capabilities
 
-| Domaine | Ressource(s) | Pour quoi |
+| Domain | Resource(s) | For what |
 | --- | --- | --- |
-| **Domaine & DC** | [`SambaDomain`](/reference/sambadomain/) | Le domaine, ses contrôleurs, le niveau fonctionnel, le profil de sécurité, la restauration. |
-| **Migration** | [`SambaDomain.joinExisting`](/migration/) | Reprendre un AD Windows : joindre la forêt comme contrôleur inscriptible, puis basculer les rôles FSMO. |
-| **Périphérie (RODC)** | [`SambaDomainRO`](/reference/rodc/) | Réplica en lecture seule d'un domaine distant — agence, DMZ, edge. |
-| **Annuaire** | [`SambaUser` · `SambaGroup` · `SambaOrganizationalUnit` · `SambaDNSRecord` · `SambaPasswordPolicy`](/reference/directory/) | Utilisateurs, groupes, OU, enregistrements DNS et politiques de mot de passe fines, en YAML. |
-| **Machines (ODJ)** | [`SambaComputer`](/reference/computer/) | Compte machine et blob Offline Domain Join : joindre une VM ou un poste hors-ligne (air-gap, image dorée, flotte). |
-| **Fichiers** | [`SambaFileServer`](/reference/fileserver/) | Partages SMB membres du domaine, droits par groupes AD. |
-| **Sauvegarde / restauration** | [`SambaDomainBackup` · `SambaDomainRestore`](/reference/backup/) | Sauvegarde vers PVC ou S3, et restauration orchestrée du domaine. |
-| **Stratégies** | [`SambaGroupPolicy`](/reference/grouppolicy/) | GPO de registre et leurs liens. |
-| **PKI / AD CS** | [`SambaCertEnrollment`](/reference/cert-enrollment/) · [`SambaTrustedCA`](/reference/trustedca/) · [PKINIT](/reference/pkinit/) | Enrôlement de certificats, publication de CA, login par certificat. |
-| **Réseau 802.1X** | [`SambaRadius`](/reference/radius/) | FreeRADIUS EAP-TLS et EAP-TTLS-PAP. |
-| **Comptes de service** | [`SambaGMSA`](/reference/gmsa/) · [`SambaServiceAccount`](/reference/serviceaccount/) | gMSA à mot de passe tournant, comptes de bind en lecture seule. |
-| **Mises à jour Windows** | [`UpdateMirror` · `UpdateServer` · `UpdateApproval`](/windows-updates/) | Miroir des mises à jour Microsoft, serveur compatible WSUS, approbation par anneau de postes. |
-| **Fédération d'identité** | [`SambaFederation`](/reference/federation/) | Pont vers un fournisseur d'identité comme Keycloak. |
-| **Console web** | [Plugin Headlamp](/console-web/) | Administration graphique de toutes ces ressources. |
-| **Observabilité** | [Métriques Prometheus](/observability-metrics/) · [Journaux Windows → SIEM](/observability-siem/) | Santé du domaine, des DC, des rôles FSMO et des sauvegardes ; collecte des événements des postes. |
+| **Domain & DC** | [`SambaDomain`](/reference/sambadomain/) | The domain, its controllers, the functional level, the security profile, restoration. |
+| **Migration** | [`SambaDomain.joinExisting`](/migration/) | Take over a Windows AD: join the forest as a writable controller, then transfer the FSMO roles. |
+| **Edge (RODC)** | [`SambaDomainRO`](/reference/rodc/) | Read-only replica of a remote domain — branch office, DMZ, edge. |
+| **Directory** | [`SambaUser` · `SambaGroup` · `SambaOrganizationalUnit` · `SambaDNSRecord` · `SambaPasswordPolicy`](/reference/directory/) | Users, groups, OUs, DNS records and fine-grained password policies, in YAML. |
+| **Machines (ODJ)** | [`SambaComputer`](/reference/computer/) | Machine account and Offline Domain Join blob: join a VM or workstation offline (air-gap, golden image, fleet). |
+| **Files** | [`SambaFileServer`](/reference/fileserver/) | Domain-member SMB shares, permissions by AD group. |
+| **Backup / restore** | [`SambaDomainBackup` · `SambaDomainRestore`](/reference/backup/) | Backup to PVC or S3, and orchestrated restoration of the domain. |
+| **Policies** | [`SambaGroupPolicy`](/reference/grouppolicy/) | Registry GPOs and their links. |
+| **PKI / AD CS** | [`SambaCertEnrollment`](/reference/cert-enrollment/) · [`SambaTrustedCA`](/reference/trustedca/) · [PKINIT](/reference/pkinit/) | Certificate enrollment, CA publication, certificate logon. |
+| **802.1X network** | [`SambaRadius`](/reference/radius/) | FreeRADIUS EAP-TLS and EAP-TTLS-PAP. |
+| **Service accounts** | [`SambaGMSA`](/reference/gmsa/) · [`SambaServiceAccount`](/reference/serviceaccount/) | gMSAs with rotating passwords, read-only bind accounts. |
+| **Windows updates** | [`UpdateMirror` · `UpdateServer` · `UpdateApproval`](/windows-updates/) | Mirror of Microsoft updates, WSUS-compatible server, approval by workstation ring. |
+| **Identity federation** | [`SambaFederation`](/reference/federation/) | Bridge to an identity provider such as Keycloak. |
+| **Web console** | [Headlamp plugin](/console-web/) | Graphical administration of all these resources. |
+| **Observability** | [Prometheus metrics](/observability-metrics/) · [Windows logs → SIEM](/observability-siem/) | Health of the domain, the DCs, the FSMO roles and the backups; collection of workstation events. |
 
-## Par où commencer
+## Where to start
 
-1. [**Démarrage rapide**](/getting-started/) — provisionner un premier domaine.
-2. [**Installation (Helm)**](/install/) — déployer l'opérateur et ses CRD.
-3. [**Modes de gestion**](/modes-de-gestion/) — `Managed` et `Detached`.
-4. [**Modèle de sécurité**](/security/) — pouvoirs de l'opérateur, profil durci, mot de passe admin.
-5. [**Cycle de vie & mises à niveau**](/lifecycle/) — version de Samba, niveau fonctionnel, multi-DC, teardown.
+1. [**Quick start**](/getting-started/) — provision a first domain.
+2. [**Installation (Helm)**](/install/) — deploy the operator and its CRDs.
+3. [**Management modes**](/modes-de-gestion/) — `Managed` and `Detached`.
+4. [**Security model**](/security/) — the operator's powers, the hardened profile, the admin password.
+5. [**Lifecycle & upgrades**](/lifecycle/) — Samba version, functional level, multi-DC, teardown.
 
-## Prérequis
+## Prerequisites
 
 - Kubernetes ≥ 1.30.
-- **cert-manager**, avec un `Issuer` ou `ClusterIssuer` pour les certificats LDAPS.
-- Un **LoadBalancer** (Cilium, MetalLB, kube-vip…) et son pool d'adresses — ou `dcAddressing: ClusterIP` pour un domaine interne au cluster.
-- Une **StorageClass bloc `ReadWriteOnce`**. Les bases de Samba ne tournent pas sur un système de fichiers réseau.
+- **cert-manager**, with an `Issuer` or `ClusterIssuer` for the LDAPS certificates.
+- A **LoadBalancer** (Cilium, MetalLB, kube-vip…) and its address pool — or `dcAddressing: ClusterIP` for a cluster-internal domain.
+- A **block `ReadWriteOnce` StorageClass**. Samba's databases do not run on a network file system.

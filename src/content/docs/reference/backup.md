@@ -1,14 +1,12 @@
 ---
-title: "Sauvegarde & restauration"
+title: "Backup & restore"
 ---
 
-Trois ressources : [`SambaDomainBackup`](#sambadomainbackup) sauvegarde un domaine dans une archive, [`SambaDomainRestore`](#restauration) le recrée à partir d'une sauvegarde, et [`SambaScheduledBackup`](#sauvegardes-récurrentes-sambascheduledbackup) planifie des sauvegardes récurrentes avec rétention.
-
-![Sauvegarde : SambaDomainBackup produit une archive .tar.bz2 sur PVC, poussée en option vers S3. Restauration : SambaDomainRestore lit une source (backupRef, fromS3 ou fromPVC) et recrée le domaine via un DC temporaire.](/assets/backup-restore-flow.svg)
+Two resources: [`SambaDomainBackup`](#sambadomainbackup) backs up a domain into an archive, [`SambaDomainRestore`](#restauration) recreates it from a backup.
 
 ## SambaDomainBackup
 
-`SambaDomainBackup` (`cnds.dev/v1alpha1`, nom court `sdb`) sauvegarde un domaine dans une archive sur un volume (PVC) ou un bucket S3.
+`SambaDomainBackup` (`cnds.dev/v1alpha1`, short name `sdb`) backs up a domain into an archive on a volume (PVC) or an S3 bucket.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -22,25 +20,25 @@ spec:
   storage:
     storageClassName: fast-block
     size: 2Gi
-  # existingClaimName: mes-sauvegardes   # pour réutiliser un PVC
+  # existingClaimName: mes-sauvegardes   # to reuse a PVC
 ```
 
-L'opérateur lance un Job qui exécute `samba-tool domain backup online` contre le contrôleur, en Kerberos. L'archive produite est cohérente.
+The operator launches a Job that runs `samba-tool domain backup online` against the DC, over Kerberos. The resulting archive is consistent.
 
-### Statut
+### Status
 
-| Champ | Description |
+| Field | Description |
 | --- | --- |
-| `claimName` | PVC contenant l'archive. |
-| `fileName` | Nom de l'archive (`<nom>.tar.bz2`). |
-| `domainSID` | SID capturé. |
-| `completionTime` | Fin de la sauvegarde. |
+| `claimName` | PVC containing the archive. |
+| `fileName` | Archive name (`<name>.tar.bz2`). |
+| `domainSID` | Captured SID. |
+| `completionTime` | End of the backup. |
 
-La condition `Completed=True` est posée au succès.
+The condition `Completed=True` is set on success.
 
-### Pousser l'archive vers S3 (`spec.storageTarget`)
+### Pushing the archive to S3 (`spec.storageTarget`)
 
-Pour que CNDS pousse l'archive vers un object storage S3, renseignez `spec.storageTarget`. Le Job de sauvegarde produit l'archive dans un *initContainer*, puis l'uploade (`aws s3 cp`) depuis un conteneur dédié qui monte les identifiants. L'opérateur référence le Secret sans jamais le lire.
+For CNDS to push the archive to an S3 object storage, fill in `spec.storageTarget`. The backup Job produces the archive in an *initContainer*, then uploads it (`aws s3 cp`) from a dedicated container that mounts the credentials. The operator references the Secret without ever reading it.
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -51,43 +49,43 @@ metadata:
 spec:
   domainRef:
     name: <DOMAIN>
-  storage:  # PVC de travail (temporaire)
+  storage:  # working PVC (temporary)
     storageClassName: <SC>
     size: 2Gi
   storageTarget:
     bucket: <BUCKET>
-    region: <REGION>                 # ex. eu-west-1
-    prefix: <PREFIX>                  # optionnel, ex. cnds → clé <PREFIX>/<nom>.tar.bz2
-    endpoint: <URL>                   # optionnel, pour S3-compatible (MinIO, Ceph RGW…)
+    region: <REGION>                 # e.g. eu-west-1
+    prefix: <PREFIX>                  # optional, e.g. cnds → key <PREFIX>/<name>.tar.bz2
+    endpoint: <URL>                   # optional, for S3-compatible (MinIO, Ceph RGW…)
     credentialsSecretRef:
       name: <SECRET>
 ```
 
-Le Secret porte les clés `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY` :
+The Secret carries the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`:
 
 ```bash
 kubectl create secret generic <SECRET> -n <NAMESPACE> \
   --from-literal=AWS_ACCESS_KEY_ID=… --from-literal=AWS_SECRET_ACCESS_KEY=…
 ```
 
-L'identité n'a besoin que de `s3:PutObject` sur le bucket.
+The identity only needs `s3:PutObject` on the bucket.
 
-### Embarquer les manifestes (`spec.include`)
+### Embedding the manifests (`spec.include`)
 
-Une archive `backup online` ne contient que l'état du contrôleur (base + SYSVOL), pas les objets Kubernetes qui décrivent le domaine. `spec.include` choisit ce que la sauvegarde capture, en objets séparés :
+A `backup online` archive contains only the DC state (database + SYSVOL), not the Kubernetes objects that describe the domain. `spec.include` chooses what the backup captures, as separate objects:
 
-| Valeur | Produit |
+| Value | Produces |
 |---|---|
-| `Data` | l'archive du contrôleur `<nom>.tar.bz2`. |
-| `Manifests` | `<nom>-manifests.yaml` : le `SambaDomain` et ses CR du namespace (utilisateurs, groupes, GPO, serveurs de fichiers, enrôlements…), nettoyés de leurs champs runtime (`status`, `managedFields`, `uid`, finalizers…) et prêts au `kubectl apply` ; plus `<nom>-restore.yaml` (une `SambaDomainRestore` prête à appliquer, pointant l'archive, qui reprend le nom de DC d'origine) si `Data` est aussi inclus. |
+| `Data` | the DC archive `<name>.tar.bz2`. |
+| `Manifests` | `<name>-manifests.yaml`: the `SambaDomain` and its namespace CRs (users, groups, GPOs, file servers, enrollments…), cleaned of their runtime fields (`status`, `managedFields`, `uid`, finalizers…) and ready for `kubectl apply`; plus `<name>-restore.yaml` (a ready-to-apply `SambaDomainRestore` pointing at the archive, reclaiming the original DC name) if `Data` is also included. |
 
-Défaut : `[Data, Manifests]`. `Data` seul reproduit la sauvegarde classique du contrôleur ; `Manifests` seul produit un instantané déclaratif léger, sans `samba-tool` ni mot de passe admin.
+Default: `[Data, Manifests]`. `Data` alone reproduces the classic DC backup; `Manifests` alone produces a lightweight declarative snapshot, without `samba-tool` or an admin password.
 
 ```yaml
 spec:
   domainRef:
     name: corp
-  include: [Data, Manifests]        # défaut ; ou [Data] seul, ou [Manifests] seul
+  include: [Data, Manifests]        # default; or [Data] alone, or [Manifests] alone
   storageTarget:
     bucket: …
     region: …
@@ -95,57 +93,68 @@ spec:
       name: …
 ```
 
-Avec un `storageTarget`, les objets sont uploadés sous le même préfixe S3 ; sans, ils sont écrits sur le PVC d'archive.
+With a `storageTarget`, the objects are uploaded under the same S3 prefix; without it, they are written to the archive PVC.
 
-La v1 capture toutes les CR Samba du namespace : elle suppose un domaine par namespace.
+v1 captures all the Samba CRs in the namespace: it assumes one domain per namespace.
 
-## Sauvegardes récurrentes (`SambaScheduledBackup`)
+## Recurring backups
 
-`SambaDomainBackup` est ponctuel. Pour des sauvegardes récurrentes, utilisez un **`SambaScheduledBackup`** (`cnds.dev/v1alpha1`, nom court `ssb`) : un cron qui crée des `SambaDomainBackup` horodatés et purge les anciens. C'est le pendant de `ScheduledBackup`/`Backup` chez CloudNativePG — pas de `CronJob` ni de `kubectl` à écrire.
+`SambaDomainBackup` is one-shot — one object for one backup, with no `schedule` field. For recurring backups, create a Kubernetes `CronJob` that applies a timestamped `SambaDomainBackup`:
 
 ```yaml
-apiVersion: cnds.dev/v1alpha1
-kind: SambaScheduledBackup
+apiVersion: batch/v1
+kind: CronJob
 metadata:
-  name: corp-nightly
+  name: corp-backup-nightly
   namespace: ad
 spec:
-  schedule: "0 2 * * *"            # cron 5 champs, fuseau de l'opérateur (02:00 chaque jour)
-  domainRef:
-    name: corp
-  # suspend: false                 # met en pause sans supprimer l'objet
-  # immediate: true                # une sauvegarde dès la création, en plus du cron
-  retention:
-    maxBackups: 7                  # garde les 7 plus récents, supprime les plus anciens (cascade sur leur PVC)
-  template:                        # le spec des SambaDomainBackup produits (domainRef vient d'au-dessus)
-    storage:
-      storageClassName: <SC>
-      size: 2Gi
-    storageTarget:                 # optionnel : pousse aussi chaque archive vers S3
-      bucket: <BUCKET>
-      region: <REGION>
-      credentialsSecretRef:
-        name: s3-creds
-    # include: [Data, Manifests]   # défaut
+  schedule: "0 2 * * *"              # 02:00 every day
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: backup-creator   # SA allowed to create SambaDomainBackup
+          restartPolicy: OnFailure
+          containers:
+            - name: create-backup
+              image: <image-with-kubectl>
+              command: [sh, -c]
+              args:
+                - |
+                  cat <<EOF | kubectl apply -f -
+                  apiVersion: cnds.dev/v1alpha1
+                  kind: SambaDomainBackup
+                  metadata:
+                    name: corp-$(date +%Y%m%d-%H%M)
+                    namespace: ad
+                  spec:
+                    domainRef:
+                      name: corp
+                    storage:
+                      storageClassName: <SC>
+                      size: 2Gi
+                    storageTarget:
+                      bucket: <BUCKET>
+                      region: <REGION>
+                      credentialsSecretRef:
+                        name: s3-creds
+                  EOF
 ```
 
-Chaque `SambaDomainBackup` créé appartient (owner reference) au `SambaScheduledBackup` et porte le label `cnds.dev/scheduled-backup: <nom>`. `status.lastScheduleTime`, `status.nextScheduleTime` et `status.lastBackupName` suivent la planification.
+The `backup-creator` `ServiceAccount` needs a `Role` allowing `create`, `get` and `list` on `sambadomainbackups.cnds.dev` in the namespace. Retention — purging old `SambaDomainBackup` objects and S3 objects — is not managed by the operator; plan for it.
 
-:::note[Rétention]
-`retention.maxBackups` purge les **objets `SambaDomainBackup`** possédés par la schedule au-delà des N plus récents ; leur PVC d'archive, s'il leur appartient, part en cascade. La purge des **objets S3** poussés par `storageTarget` n'est pas gérée par l'opérateur (object storage) — prévoyez une politique de cycle de vie sur le bucket.
-:::
+## Off-cluster backup
 
-## Sauvegarde hors cluster
+`SambaDomainBackup` produces a consistent archive on a PVC. CNDS does not carry it off-cluster: that role belongs to your backup tool. If you lose the cluster, and therefore the PVC, only an off-cluster copy of the archive allows recovery.
 
-`SambaDomainBackup` produit une archive cohérente sur une PVC. CNDS ne la transporte pas hors cluster : ce rôle revient à votre outil de sauvegarde. Si vous perdez le cluster, et donc la PVC, seule une copie hors cluster de l'archive permet la reprise.
-
-:::caution[Ne snapshotez jamais la PVC de données d'un contrôleur vivant]
-Un snapshot de volume (Velero, CSI, Ceph…) d'un contrôleur en marche capture `sam.ldb` et les fichiers tdb/ldb en cours d'écriture, et produit une base incohérente. Seul `samba-tool domain backup` produit un état cohérent. Sauvegardez l'archive produite par `SambaDomainBackup`, jamais la PVC de l'annuaire.
+:::caution[Never snapshot the data PVC of a live DC]
+A volume snapshot (Velero, CSI, Ceph…) of a running DC captures `sam.ldb` and the tdb/ldb files mid-write, and produces an inconsistent database. Only `samba-tool domain backup` produces a consistent state. Back up the archive produced by `SambaDomainBackup`, never the directory PVC.
 :::
 
 ### Velero
 
-Branchez un **hook pre-backup** qui déclenche une archive fraîche, puis faites sauvegarder par Velero la PVC d'archive (`status.claimName`) — pas la PVC de l'annuaire. La PVC d'archive porte les labels `app.kubernetes.io/managed-by: cnds` et `cnds.dev/backup: <nom du SambaDomainBackup>`.
+Wire up a **pre-backup hook** that triggers a fresh archive, then have Velero back up the archive PVC (`status.claimName`) — not the directory PVC. The archive PVC carries the labels `app.kubernetes.io/managed-by: cnds` and `cnds.dev/backup: <SambaDomainBackup name>`.
 
 ```yaml
 apiVersion: velero.io/v1
@@ -154,23 +163,23 @@ spec:
   includedNamespaces: [ad]
   orLabelSelectors:
     - matchExpressions:
-        - key: cnds.dev/backup  # toute PVC d'archive
+        - key: cnds.dev/backup  # any archive PVC
           operator: Exists
-  # + hook pre-backup qui crée/attend un SambaDomainBackup frais avant le snapshot
+  # + pre-backup hook that creates/waits for a fresh SambaDomainBackup before the snapshot
 ```
 
 ### restic / Plakar / Kopia
 
-Montez la PVC d'archive (`status.claimName`) en lecture seule dans un pod de sauvegarde et poussez le `<nom>.tar.bz2` vers votre object storage ; déduplication, chiffrement et rétention sont gérés par l'outil. CNDS expose l'archive, l'outil la récupère.
+Mount the archive PVC (`status.claimName`) read-only in a backup pod and push the `<name>.tar.bz2` to your object storage; deduplication, encryption and retention are handled by the tool. CNDS exposes the archive, the tool retrieves it.
 
 <a id="restauration"></a>
 
-## Restauration orchestrée (`SambaDomainRestore`)
+## Orchestrated restore (`SambaDomainRestore`)
 
-Pour une reprise sur sinistre, appliquez un `SambaDomainRestore` pointant une sauvegarde : l'opérateur recrée tout le domaine.
+For a disaster recovery, apply a `SambaDomainRestore` pointing at a backup: the operator recreates the whole domain.
 
-:::caution[La restauration ne s'applique pas sur un domaine vivant]
-Une restauration recrée le domaine **sur du neuf** (volume vide, DC temporaire, re-jonction sous le nom + IP d'origine) — elle ne « rembobine » pas un domaine en marche en place (AD est transactionnel, un backup ne s'y fusionne pas). Si le domaine cible **existe déjà et n'a pas été créé par cette restauration**, l'opérateur **refuse** (`SambaDomainRestore` passe en `Failed`, événement `TargetDomainExists`) pour ne pas perturber la production. Pour restaurer par-dessus, **supprimez d'abord** le `SambaDomain` et ses volumes d'annuaire.
+:::caution[A restore does not apply over a live domain]
+A restore recreates the domain **from scratch** (empty volume, re-join under a chosen or original DC name) — it does not "rewind" a running domain in place (AD is transactional; a backup does not merge into it). If the target domain **already exists and was not created by this restore**, the operator **refuses** (`SambaDomainRestore` goes to `Failed`, event `TargetDomainExists`) so production is not disturbed. To restore over it, **delete** the `SambaDomain` and its directory volumes first.
 :::
 
 ```yaml
@@ -180,46 +189,44 @@ metadata:
   name: dr-corp
   namespace: ad
 spec:
-  source:                          # où est la sauvegarde — backupRef, fromS3 ou fromPVC
+  source:                          # where the backup is — backupRef, fromS3 or fromPVC
     backupRef:
       name: corp-nightly
-  requestID: "2026-11-22-1"        # anti-rejeu : une reprise terminée ne se relance pas
-  restoredDCName: restored         # restauration RAPIDE sous ce nom de DC (voir ci-dessous)
-  # restoreOriginalDCName: true    # …OU reprendre le nom de DC d'origine (plus lent) — exclusif de restoredDCName
-  # targetDomain: corp             # optionnel : par défaut, le nom de DOMAINE lu dans le restore kit
-  # restoreObjects: true           # (défaut) ré-applique aussi les CR du domaine
-  # tempDCSet: restoretmp          # (défaut) jeu de DC temporaire, seulement en mode nom-d'origine
+  requestID: "2026-11-22-1"        # anti-replay: a completed restore does not re-run
+  restoredDCName: restored         # FAST restore under this DC name (see below)
+  # restoreOriginalDCName: true    # …OR reclaim the original DC name (slower) — exclusive with restoredDCName
+  # targetDomain: corp             # optional: by default, the DOMAIN name read from the restore kit
+  # restoreObjects: true           # (default) also re-applies the domain's CRs
+  # tempDCSet: restoretmp          # (default) temporary DC set, only in original-name mode
 ```
 
-### Nom du DC restauré — et vitesse
+### Restored DC name — and speed
 
-Il faut **choisir** comment est nommé le DC restauré (le restore refuse de deviner) :
+You must **choose** how the restored DC is named (the restore refuses to guess):
 
-- **`restoredDCName: <nom>` — restauration RAPIDE (~2 min).** Le DC restaure directement sous ce **nouveau nom** : pas de DC temporaire, pas de bascule. Le domaine garde ses **données, son SID et tous ses objets** ; seul le **nom du DC** diffère de la sauvegarde. Les clients trouvent le DC par **découverte SRV** (pas par nom en dur) et les chemins GPO/SYSVOL utilisent le **nom de domaine**, donc c'est fonctionnellement transparent. Le nom choisi **ne peut pas** être celui de la sauvegarde (`samba-tool` refuse de restaurer sous un nom déjà présent, pour éviter un *USN rollback*).
-- **`restoreOriginalDCName: true` — reprise du NOM D'ORIGINE (plus lent).** Le ballet : restaure sur un DC **temporaire**, libère le nom d'origine, **joint** un DC neuf sous ce nom + IP, puis retire le temporaire. « Rien n'a changé » — mais l'ajout d'un DC doit **converger** (compter plusieurs minutes, surtout si le réseau est capricieux). Mutuellement exclusif de `restoredDCName`.
-- **Ni l'un ni l'autre, ou `restoredDCName` = le nom de la sauvegarde sans le flag → le restore est REFUSÉ** avec un message clair (choix délibéré imposé pour une reprise sur sinistre).
+- **`restoredDCName: <name>` — FAST restore (~2 min).** The DC restores directly under this **new name**: no temporary DC, no rename dance. The domain keeps its **data, SID and all its objects**; only the **DC's name** differs from the backup. Clients find the DC through **SRV discovery** (not a hard-coded name) and GPO/SYSVOL paths use the **domain name**, so it is functionally transparent. The chosen name **cannot** be the backup's own (`samba-tool` refuses to restore under a name already in the backup, to avoid a *USN rollback*).
+- **`restoreOriginalDCName: true` — reclaim the ORIGINAL name (slower).** The dance: restore onto a **temporary** DC, free the original name, **join** a fresh DC under that name + IP, then remove the temporary. "Nothing changed" — but adding a DC must **converge** (several minutes, especially on a flaky network). Mutually exclusive with `restoredDCName`.
+- **Neither one, or `restoredDCName` = the backup's own name without the flag → the restore is REFUSED** with a clear message (a deliberate choice is required for a disaster recovery).
 
-Identité : dans les deux cas le restore prend une **identité neuve** (SID/GUID/`invocationId`/`krbtgt` renouvelés) — souhaitable en DR (les vieux tickets Kerberos tombent).
+Identity: in both cases the restore takes a **fresh identity** (SID/GUID/`invocationId`/`krbtgt` rotated) — desirable in DR (old Kerberos tickets fall away).
 
-À partir de `source`, l'opérateur trouve l'archive de données et le restore kit (le `SambaDomain` et ses CR), puis déroule une machine à états adossée au `status`, reprenable après un crash.
+From `source`, the operator finds the data archive and the restore kit (the `SambaDomain` and its CRs), then runs a `status`-backed state machine, resumable after a crash.
 
-**Mode rapide (`restoredDCName`)** : `FetchKit` → `RestoreTemp` (restaure le DC sous le nouveau nom) → ré-application des CR du kit → `Completed`.
+**Fast mode (`restoredDCName`)**: `FetchKit` → `RestoreTemp` (restores the DC under the new name) → re-application of the kit's CRs → `Completed`.
 
-**Mode nom-d'origine (`restoreOriginalDCName`)** : `FetchKit` (pour `fromS3`/`fromPVC` : un Job tire les manifests du kit, l'opérateur lit le résultat et le matérialise en ConfigMap in-cluster — les identifiants S3 / la PVC restent dans le Job, l'opérateur n'y touche jamais ; no-op pour `backupRef`, le kit est déjà in-cluster) → `RestoreTemp` (contrôleur temporaire `restoretmp`, libère le nom d'origine) → `JoinFinal` (un contrôleur rejoint sous le nom + IP d'origine) → `Replicate` (réplication + SYSVOL) → `TransferFSMO` (transfert gracieux des rôles) → `VerifyFinal` → `DemoteTemp` (retrait du temporaire) → ré-application des CR du kit → `Completed`.
+**Original-name mode (`restoreOriginalDCName`)**: `FetchKit` (for `fromS3`/`fromPVC`: a Job pulls the kit manifests, the operator reads the result and materialises it as an in-cluster ConfigMap — the S3 credentials / the PVC stay inside the Job, the operator never touches them; no-op for `backupRef`, the kit is already in-cluster) → `RestoreTemp` (temporary DC `restoretmp`, frees the original name) → `JoinFinal` (a DC joins under the original name + IP) → `Replicate` (replication + SYSVOL) → `TransferFSMO` (graceful transfer of the roles) → `VerifyFinal` → `DemoteTemp` (removal of the temporary) → re-application of the kit's CRs → `Completed`.
 
-Les trois sources (`backupRef` | `fromS3` | `fromPVC`) sont équivalentes et donnent toutes une restauration **complète** (données + CR du domaine) : `backupRef` quand le cluster et la `SambaDomainBackup` sont là, `fromS3` quand seule la copie bucket survit (vraie reprise sur sinistre), `fromPVC` quand seule une archive sur volume survit (airgap sans object store).
+The three sources (`backupRef` | `fromS3` | `fromPVC`) are equivalent and all give a **complete** restore (data + the domain's CRs): `backupRef` when the cluster and the `SambaDomainBackup` are there, `fromS3` when only the bucket copy survives (true disaster recovery), `fromPVC` when only an archive on a volume survives (airgap with no object store).
 
-Le domaine revient sous son nom et son IP d'origine, avec une identité neuve (SID/GUID/`krbtgt` renouvelés), et tous ses objets ré-appliqués. Suivez `status.phase` et `status.steps[]` (`kubectl get sambadomainrestore`, nom court `sdr`).
+Track `status.phase` and `status.steps[]` (`kubectl get sambadomainrestore`, short name `sdr`). The graceful FSMO transfer (original-name mode) requires a `Managed` domain; the kit carries the original domain's mode.
 
-Le transfert FSMO gracieux exige un domaine `Managed` ; le kit porte le mode du domaine d'origine.
+## Internal mechanism (`spec.restore`)
 
-## Mécanisme interne (`spec.restore`)
+`spec.restore` on a `SambaDomain` is the **low-level mechanism** that `SambaDomainRestore` drives: it restores the first DC from an archive instead of provisioning it (the domain keeps its `domainSID`). **Do not set it yourself.** The operator refuses a `spec.restore` on a domain that does not carry the `cnds.dev/restore` label (which only `SambaDomainRestore` sets), because on its own it only brings back the **data** (the directory holds the *result* of the CRs), **not the CRs** themselves: you would get managed-looking AD objects with no managers, and the operator-deployed components (file servers, enrollment, federation…) would be missing. For a complete restore (data **+** CRs), always go through the **`SambaDomainRestore`** above — which takes the same `source`.
 
-`spec.restore` sur un `SambaDomain` est le **mécanisme bas niveau** que `SambaDomainRestore` pilote : il restaure le premier contrôleur depuis une archive au lieu de le provisionner (le domaine garde son `domainSID`). **Ne le posez pas vous-même.** L'opérateur refuse un `spec.restore` sur un domaine qui ne porte pas le label `cnds.dev/restore` (que seul `SambaDomainRestore` pose), car en direct il ne ramène que la **donnée** (l'annuaire contient le *résultat* des CR), **pas les CR** du domaine : vous obtiendriez des objets AD sans gestion, et les composants déployés par l'opérateur (serveurs de fichiers, enrôlement, fédération…) resteraient absents. Pour une restauration complète (données **+** CR), passez toujours par [`SambaDomainRestore`](#restauration) — qui accepte le même `source`.
+The three `source` shapes below (exactly one) are the common schema of `spec.restore` **and** of `SambaDomainRestore.spec.source`:
 
-Les trois formes de `source` ci-dessous (exactement une) sont le schéma commun de `spec.restore` **et** de `SambaDomainRestore.spec.source` :
-
-### `backupRef` — un `SambaDomainBackup` in-cluster
+### `backupRef` — an in-cluster `SambaDomainBackup`
 
 ```yaml
 apiVersion: cnds.dev/v1alpha1
@@ -228,7 +235,7 @@ metadata:
   name: corp-restored
   namespace: ad
 spec:
-  realm: CORP.EXAMPLE.ORG        # le realm du domaine sauvegardé
+  realm: CORP.EXAMPLE.ORG        # the realm of the backed-up domain
   netbiosName: CORP
   tls:
     issuerRef:
@@ -239,9 +246,9 @@ spec:
       name: corp-2026-11-16
 ```
 
-### `fromS3` — directement depuis l'object storage
+### `fromS3` — directly from object storage
 
-Quand le cluster est perdu (etcd, donc les objets `SambaDomainBackup`) mais que la copie S3 survit. Un initContainer tire l'archive avant la restauration ; aucun objet in-cluster n'est requis.
+When the cluster is lost (etcd, and therefore the `SambaDomainBackup` objects) but the S3 copy survives. An initContainer pulls the archive before the restore; no in-cluster object is required.
 
 ```yaml
 spec:
@@ -253,45 +260,45 @@ spec:
       kind: Issuer
   restore:
     fromS3:
-      bucket: mes-backups
+      bucket: my-backups
       region: eu-west-1
-      # endpoint: https://minio.interne          # magasin S3-compatible
-      key: backups/corp-2026-11-16.tar.bz2        # clé complète de l'objet
+      # endpoint: https://minio.interne          # S3-compatible store
+      key: backups/corp-2026-11-16.tar.bz2        # full key of the object
       credentialsSecretRef:  # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
         name: s3-creds
 ```
 
-Le pull tourne dans le pod, non privilégié, et l'opérateur ne lit jamais le Secret.
+The pull runs in the pod, unprivileged, and the operator never reads the Secret.
 
-### `fromPVC` — une archive déjà présente sur un volume
+### `fromPVC` — an archive already present on a volume
 
-Pour une archive que vous avez re-déposée, ou une PVC d'archive qui a survécu alors que son `SambaDomainBackup` a disparu.
+For an archive you have re-deposited, or an archive PVC that survived while its `SambaDomainBackup` disappeared.
 
 ```yaml
   restore:
     fromPVC:
-      claimName: mon-archive
+      claimName: my-archive
       fileName: corp-2026-11-16.tar.bz2
 ```
 
-:::caution[Reproduire le niveau fonctionnel]
-La `SambaDomain` de restauration doit déclarer le même `spec.functionalLevel` que le domaine sauvegardé (p. ex. `2016`). Sinon le contrôleur restauré refuse de démarrer : `Refusing to start … 'ad dc functional level' maps to 4, which is less than the domain functional level of 7`.
+:::caution[Reproduce the functional level]
+The restore `SambaDomain` must declare the same `spec.functionalLevel` as the backed-up domain (e.g. `2016`). Otherwise the restored DC refuses to start: `Refusing to start … 'ad dc functional level' maps to 4, which is less than the domain functional level of 7`.
 :::
 
-Le DNS du contrôleur restauré est réparé automatiquement au démarrage : krb5.conf propre, amorçage de l'apex de zone, puis `samba_dnsupdate` (GSS-TSIG) enregistre l'enregistrement A et les SRV. Les clients le trouvent par découverte SRV, et un second contrôleur peut le rejoindre.
+The restored DC's DNS is repaired automatically at startup: a clean krb5.conf, bootstrapping of the zone apex, then `samba_dnsupdate` (GSS-TSIG) registers the A record and the SRVs. Clients find it through SRV discovery, and a second DC can join it.
 
-## Vérifier
+## Verify
 
-Après une sauvegarde vers S3, l'archive et le restore kit (manifestes + CR de restauration) apparaissent sous le préfixe :
+After a backup to S3, the archive and the restore kit (manifests + restore CR) appear under the prefix:
 
 ```bash
 aws s3 ls s3://<bucket>/<prefix>/
-# <nom>.tar.bz2   <nom>-manifests.yaml   <nom>-restore.yaml
+# <name>.tar.bz2   <name>-manifests.yaml   <name>-restore.yaml
 ```
 
-Une restauration (`fromS3`) rejoue l'archive : les comptes et le **SID de domaine** sont identiques à l'origine — preuve que c'est le même domaine restauré, pas un domaine neuf.
+A restore (`fromS3`) replays the archive: the accounts and the **domain SID** are identical to the origin — proof it is the same domain restored, not a fresh one.
 
 ```bash
-kubectl -n <ns> exec <dc-restauré> -c samba -- samba-tool user show alice --attributes=objectSid
-# même objectSid (préfixe de domaine + RID) que sur le domaine source
+kubectl -n <ns> exec <restored-dc> -c samba -- samba-tool user show alice --attributes=objectSid
+# same objectSid (domain prefix + RID) as on the source domain
 ```
