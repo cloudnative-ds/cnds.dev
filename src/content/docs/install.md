@@ -2,30 +2,61 @@
 title: "Installation (Helm chart)"
 ---
 
-The operator is installed with the `charts/cnds` chart.
+The operator ships as a signed Helm chart on GitHub Container Registry. The only value you
+**must** set is `watchNamespaces` — the operator has no cluster-wide rights and refuses to
+start without at least one namespace to manage.
 
 ```bash
-helm upgrade --install cnds charts/cnds \
+helm install cnds oci://ghcr.io/cloudnative-ds/cnds/cnds --version 0.1.0 \
   -n cnds-system --create-namespace \
-  --set image.operator=ghcr.io/cloudnative-ds/cnds/operator@sha256:… \
-  --set image.dc=ghcr.io/cloudnative-ds/cnds/dc@sha256:… \
-  --set image.fileServer=ghcr.io/cloudnative-ds/cnds/fileserver@sha256:… \
-  --set image.radius=ghcr.io/cloudnative-ds/cnds/radius@sha256:… \
-  --set image.ldapProxy=ghcr.io/cloudnative-ds/cnds/ldap-proxy@sha256:… \
   --set watchNamespaces='{ad}' --set createNamespaces='{ad}'
 ```
+
+This pulls every component image at the matching release tag (`:v0.1.0`) from
+`ghcr.io/cloudnative-ds/cnds/*` — all public. For an air-gapped or regulated cluster, pin each
+image by digest with `--set image.operator=…@sha256:…` (see the values below); the operator
+and DC images are the only ones a minimal single-controller install pulls.
+
+The chart is signed with keyless cosign; verify it before install if your policy requires it:
+
+```bash
+cosign verify ghcr.io/cloudnative-ds/cnds/cnds:0.1.0 \
+  --certificate-identity-regexp 'https://github.com/cloudnative-ds/cnds/.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Functional level and the DC image
+
+Two DC images ship, matching the two ways Samba signs the NTP that Windows clients require
+(ADR 0001). The choice is **manual and per domain** — the operator does not auto-select:
+
+- **Default (`image.dc`)** — Samba stable, self-compiled with the embedded Heimdal KDC. Serves
+  **classic MS-SNTP**, which Windows accepts up to functional level **2008 R2**. Backup/restore
+  work (Heimdal reads keys straight from `sam.ldb`). This is the right image for most domains.
+- **MS-SNTP Extended (`image.dcMSSNTP`)** — a Samba 4.26pre1 fork carrying patch #14757, paired
+  with the signed-NTP `chrony` sidecar. Required for clients at functional level **≥ 2012** that
+  enforce the Extended authenticator. Opt in per domain with `SambaDomain.spec.image: dcMSSNTP`.
+
+:::caution
+Switching a live domain from the default image to the Extended one is supported, but **there is
+no clean path back**: pick the Extended image at creation if you target FL ≥ 2012, so your
+clients keep a signed clock from day one. The split is temporary — once #14757 lands upstream a
+single image will serve both, `image.dc` will point to it, and `dcMSSNTP` disappears.
+:::
 
 ## Values
 
 | Value | Default | Description |
 | --- | --- | --- |
-| `image.operator` | — | Operator image. It **also carries the agent** injected into every DC and file server pod. Pin by digest. |
-| `image.dc` | — | Domain controller image (Samba DC). By digest. |
-| `image.fileServer` | — | File server image (Samba member). By digest. |
-| `image.radius` | — | RADIUS server image ([`SambaRadius`](/reference/radius/)). By digest. |
-| `image.ldapProxy` | — | Federation gateway image ([`SambaFederation` `spec.gateway`](/reference/federation/)). By digest. |
-| `image.updateServer` | — | Windows update server image (MS-WUSP, [`UpdateServer`](/reference/updateserver/)). By digest. |
-| `image.updateMirror` | — | Upstream mirror image (MS-WSUSSS, Internet zone, [`UpdateMirror`](/reference/updatemirror/)). By digest. |
+| `image.operator` | `…/operator:v0.1.0` | Operator image. It **also carries the agent** injected into every DC and file server pod. Override to pin by digest. |
+| `image.dc` | `…/dc:v0.1.0` | Default domain controller image (Samba DC, Heimdal KDC, classic signed NTP for FL ≤ 2008 R2). |
+| `image.dcMSSNTP` | `…/dc-mssntp:v0.1.0` | Opt-in DC image for **MS-SNTP Extended** (FL ≥ 2012): select it per domain with `SambaDomain.spec.image`. See [functional levels](#functional-level-and-the-dc-image). |
+| `image.chrony` | `…/chrony:v0.1.0` | Signed-NTP sidecar for the MS-SNTP Extended path (the default DC image bundles classic chrony). |
+| `image.fileServer` | `…/fileserver:v0.1.0` | File server image (Samba member). |
+| `image.radius` | `…/radius:v0.1.0` | RADIUS server image ([`SambaRadius`](/reference/radius/)). |
+| `image.ldapProxy` | `…/ldap-proxy:v0.1.0` | Federation gateway image ([`SambaFederation` `spec.gateway`](/reference/federation/)). |
+| `image.updateServer` | `…/update-server:v0.1.0` | Windows update server image (MS-WUSP, [`UpdateServer`](/reference/updateserver/)). |
+| `image.updateMirror` | `…/update-mirror:v0.1.0` | Upstream mirror image (MS-WSUSSS, Internet zone, [`UpdateMirror`](/reference/updatemirror/)). |
 | `image.pullPolicy` | `IfNotPresent` | Pull policy. |
 | `watchNamespaces` | `[]` **(required)** | Namespaces managed by the operator. It has **no cluster-wide rights**; the chart creates in each one a RoleBinding to its ClusterRole. The chart refuses an empty list. |
 | `createNamespaces` | `[]` | Subset of `watchNamespaces` that the chart creates itself. |

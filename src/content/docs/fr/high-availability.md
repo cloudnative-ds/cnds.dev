@@ -28,12 +28,11 @@ Le DC sert aussi l'heure du domaine (MS-SNTP signé, nécessaire à Kerberos). L
 
 ## Stockage réseau pour la mobilité des contrôleurs
 
-Un volume **`local-path` est lié à son nœud** : si le nœud meurt, le pod du DC **ne peut pas migrer** — ses données sont clouées sur le nœud mort. Il faut donc un **stockage réseau**, non lié au disque local du nœud (via `spec.storage.storageClassName`). Deux formes conviennent :
+Un volume **`local-path` est lié à son nœud** : si le nœud meurt, le pod du DC **ne peut pas migrer** — ses données sont clouées sur le nœud mort. Il faut donc un **stockage réseau**, non lié au disque local du nœud (via `spec.storage.storageClassName`). Utilisez un **volume bloc réseau** — attaché au nœud puis formaté, le DC y voit un système de fichiers classique (**AWS EBS CSI**, **Ceph RBD**, **Longhorn**…) ; à la mort du nœud il se **détache et se rattache** ailleurs. Les données **ne sont alors pas clouées sur le nœud mort** : le pod se replanifie ailleurs **avec son volume**. Un DC écrit seul le sien, donc `ReadWriteOnce` suffit.
 
-- un **volume bloc réseau** — attaché au nœud puis formaté, le DC y voit un système de fichiers classique (**AWS EBS CSI**, **Ceph RBD**, **Longhorn**…) ; à la mort du nœud il se **détache et se rattache** ailleurs ;
-- un **système de fichiers distribué** monté directement (**CephFS**, **NFS**…).
-
-Dans les deux cas, l'essentiel est que les données **ne soient pas clouées sur le nœud mort** : le pod se replanifie ailleurs **avec son volume**. Un DC écrit seul le sien, donc `ReadWriteOnce` suffit.
+:::caution
+N'adossez **pas** le volume d'un DC (ni d'un serveur de fichiers) à un **système de fichiers partagé ou distribué** — CephFS, NFS, toute classe `ReadWriteMany`. Les bases `sam.ldb` / TDB de Samba reposent sur des verrous `fcntl`/`mmap` que ces systèmes n'honorent pas de façon fiable, ce qui corrompt l'annuaire. **Bloc réseau** uniquement.
+:::
 
 ## Reprise automatique sur perte de nœud — remédiation
 

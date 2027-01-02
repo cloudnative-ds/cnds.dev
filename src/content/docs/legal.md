@@ -58,9 +58,9 @@ The **schema** files belong to **Microsoft**. Samba distributes them under a **s
 
 CNDS images **bundle** copyleft components (Samba, FreeRADIUS, and GPL packages from the base image). In accordance with the GPL:
 
-- The **corresponding source code** of each image — Samba patches and build scripts included — is published with the image, at the same address: **&lt;URL of the source repository, per image version — to be filled in at GHCR publication&gt;**. *(TODO: final URL, per image tag.)*
+- The **corresponding source code** of each image — Samba patches and build scripts included — is the [`cloudnative-ds/cnds`](https://github.com/cloudnative-ds/cnds) repository at the tag matching the image (`v0.1.0` for the `:v0.1.0` images). The upstream Samba forks are pinned by commit in the Containerfiles.
 - The Samba patches (extended signed NTP **and** RODC Kerberos join) are in that repository, under `hack/mssntp-14757/`.
-- A **NOTICES / SBOM** file, listing the licenses of the dependencies compiled into the binaries (including go-ces), ships with each image: **&lt;NOTICES/SBOM link — to be filled in&gt;**. *(TODO.)*
+- A **SBOM** listing the licenses of the dependencies compiled into the binaries (including go-ces) is attached to every image and retrievable with cosign, e.g. `cosign download sbom ghcr.io/cloudnative-ds/cnds/operator:v0.1.0`. Each image also carries SLSA build provenance and a keyless cosign signature.
 - CNDS's **Apache 2.0** code (agent, operator) forms, together with these components, an **aggregate** in the GPLv3 sense: separate programs, **no linking** against Samba's libraries, communication via commands and protocols — each part keeps its own license.
 
 ## Microsoft licensing

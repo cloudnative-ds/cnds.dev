@@ -55,6 +55,40 @@ As long as you use the **backup**, the **restore** or a **Detached** domain, the
 
 With `reclaimPolicy: Retain`, also keep this password outside the cluster: it is what grants access to the kept volume.
 
+## Hardening profile (`spec.security.profile`)
+
+A domain ships **`Hardened`** by default. The profile is a fixed set of Samba `[global]` settings
+the operator applies to the DC (and, minus the LDAP/NTLM lines, to member servers) — it is the
+"hardened profile" the [getting started](/getting-started/) guide points at.
+
+| Setting | Hardened | Effect |
+| --- | --- | --- |
+| `ntlm auth` | `disabled` | No NTLM (v1/v2) — Kerberos only. |
+| `server min protocol` | `SMB3_11` | No SMB1/SMB2; SMB 3.1.1 floor. |
+| `server signing` / `server smb encrypt` | `mandatory` / `required` | SMB signing and encryption enforced. |
+| `disable netbios` + `smb ports` | `yes` + `445` | No NetBIOS, no port 139. |
+| `ldap server require strong auth` | `yes` | LDAP **simple bind allowed over LDAPS**, refused in plaintext. |
+| `restrict anonymous` | `2` | No anonymous enumeration. |
+| `kerberos encryption types` | `strong` | AES only; RC4/DES refused. |
+
+**What Hardened breaks** — anything that relies on NTLM or legacy SMB:
+
+- services that authenticate over **NTLM** instead of Kerberos: connecting by **IP address or bare
+  NetBIOS name** (no SPN → NTLM fallback), legacy apps wired to NTLM, some **network printers /
+  MFPs**, and **pre-2008 Windows**;
+- **SMB1 / CIFS** clients, and anything that cannot sign and encrypt SMB3;
+- **plaintext LDAP** simple binds (port 389 without TLS).
+
+What is **not** broken, contrary to a common worry: **LDAP simple bind over LDAPS is permitted**
+(`ldap server require strong auth = yes` only rejects SASL binds without channel binding and
+plaintext binds — an app that binds over LDAPS keeps working); Kerberos logon and the
+[Windows join](/join-windows/) (present the account in UPN form); and every CNDS-managed service.
+
+Set **`spec.security.profile: Compatible`** to lift these settings when a legacy client leaves you
+no choice — it re-enables NTLM, older SMB and NetBIOS. It is a deliberate weakening: the operator
+then raises a **`SecurityProfileWeakened`** condition so the trade-off stays visible in `status`.
+Prefer fixing the client (FQDN instead of IP, Kerberos, SMB3) over weakening the whole domain.
+
 ## Pod Security Admission and OpenShift
 
 CNDS infrastructure pods use **no privileged container**, **no host namespace** (`hostNetwork`, `hostPID`, `hostIPC`) and **no `hostPath` volume**. Samba does, however, need to run as **root** inside its container with a **small, explicit** set of Linux capabilities — `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`, `NET_BIND_SERVICE`, `KILL` — to manage file ownership and SMB impersonation. Every other capability is dropped (`drop: ALL`), `allowPrivilegeEscalation` is `false`, and the seccomp profile is `RuntimeDefault`.

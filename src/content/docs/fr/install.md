@@ -2,30 +2,62 @@
 title: "Installation (chart Helm)"
 ---
 
-L'opérateur s'installe avec le chart `charts/cnds`.
+L'opérateur est distribué comme un chart Helm signé sur GitHub Container Registry. La seule valeur
+que vous **devez** renseigner est `watchNamespaces` — l'opérateur n'a aucun droit à l'échelle du
+cluster et refuse de démarrer sans au moins un namespace à gérer.
 
 ```bash
-helm upgrade --install cnds charts/cnds \
+helm install cnds oci://ghcr.io/cloudnative-ds/cnds/cnds --version 0.1.0 \
   -n cnds-system --create-namespace \
-  --set image.operator=ghcr.io/cloudnative-ds/cnds/operator@sha256:… \
-  --set image.dc=ghcr.io/cloudnative-ds/cnds/dc@sha256:… \
-  --set image.fileServer=ghcr.io/cloudnative-ds/cnds/fileserver@sha256:… \
-  --set image.radius=ghcr.io/cloudnative-ds/cnds/radius@sha256:… \
-  --set image.ldapProxy=ghcr.io/cloudnative-ds/cnds/ldap-proxy@sha256:… \
   --set watchNamespaces='{ad}' --set createNamespaces='{ad}'
 ```
+
+Cela tire chaque image de composant au tag de release correspondant (`:v0.1.0`) depuis
+`ghcr.io/cloudnative-ds/cnds/*` — toutes publiques. Pour un cluster air-gap ou régulé, épinglez
+chaque image par digest avec `--set image.operator=…@sha256:…` (voir les valeurs ci-dessous) ;
+les images opérateur et DC sont les seules qu'une install minimale mono-contrôleur tire.
+
+Le chart est signé avec cosign keyless ; vérifiez-le avant l'install si votre politique l'exige :
+
+```bash
+cosign verify ghcr.io/cloudnative-ds/cnds/cnds:0.1.0 \
+  --certificate-identity-regexp 'https://github.com/cloudnative-ds/cnds/.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Niveau fonctionnel et image du DC
+
+Deux images DC sont livrées, selon les deux façons dont Samba signe le NTP qu'exigent les clients
+Windows (ADR 0001). Le choix est **manuel et par domaine** — l'opérateur ne sélectionne pas tout seul :
+
+- **Défaut (`image.dc`)** — Samba stable, auto-compilé avec le KDC Heimdal embarqué. Sert le
+  **MS-SNTP classique**, accepté par Windows jusqu'au niveau fonctionnel **2008 R2**. Sauvegarde et
+  restauration marchent (Heimdal lit les clés directement dans `sam.ldb`). C'est la bonne image pour
+  la plupart des domaines.
+- **MS-SNTP Extended (`image.dcMSSNTP`)** — un fork Samba 4.26pre1 portant le patch #14757, associé
+  au sidecar `chrony` à NTP signé. Requise pour les clients en niveau fonctionnel **≥ 2012** qui
+  imposent l'authenticateur Extended. Opt-in par domaine via `SambaDomain.spec.image: dcMSSNTP`.
+
+:::caution
+Basculer un domaine vivant de l'image par défaut vers l'Extended est supporté, mais **il n'y a pas
+de retour propre** : choisissez l'image Extended dès la création si vous visez FL ≥ 2012, pour que
+vos clients aient une horloge signée dès le premier jour. Le split est temporaire — à l'arrivée de
+#14757 en amont, une seule image servira les deux, `image.dc` la pointera, et `dcMSSNTP` disparaît.
+:::
 
 ## Valeurs
 
 | Valeur | Défaut | Description |
 | --- | --- | --- |
-| `image.operator` | — | Image de l'opérateur. Elle **porte aussi l'agent** injecté dans chaque pod DC et serveur de fichiers. Épingler par digest. |
-| `image.dc` | — | Image du contrôleur de domaine (Samba DC). Par digest. |
-| `image.fileServer` | — | Image du serveur de fichiers (Samba membre). Par digest. |
-| `image.radius` | — | Image du serveur RADIUS ([`SambaRadius`](/fr/reference/radius/)). Par digest. |
-| `image.ldapProxy` | — | Image de la passerelle de fédération ([`SambaFederation` `spec.gateway`](/fr/reference/federation/)). Par digest. |
-| `image.updateServer` | — | Image du serveur de mise à jour Windows (MS-WUSP, [`UpdateServer`](/fr/reference/updateserver/)). Par digest. |
-| `image.updateMirror` | — | Image du miroir amont (MS-WSUSSS, zone Internet, [`UpdateMirror`](/fr/reference/updatemirror/)). Par digest. |
+| `image.operator` | `…/operator:v0.1.0` | Image de l'opérateur. Elle **porte aussi l'agent** injecté dans chaque pod DC et serveur de fichiers. À surcharger pour épingler par digest. |
+| `image.dc` | `…/dc:v0.1.0` | Image par défaut du contrôleur de domaine (Samba DC, KDC Heimdal, NTP signé classique pour FL ≤ 2008 R2). |
+| `image.dcMSSNTP` | `…/dc-mssntp:v0.1.0` | Image DC opt-in pour le **MS-SNTP Extended** (FL ≥ 2012) : à sélectionner par domaine via `SambaDomain.spec.image`. Voir [niveaux fonctionnels](#niveau-fonctionnel-et-image-du-dc). |
+| `image.chrony` | `…/chrony:v0.1.0` | Sidecar NTP signé pour le chemin MS-SNTP Extended (l'image DC par défaut embarque chrony classique). |
+| `image.fileServer` | `…/fileserver:v0.1.0` | Image du serveur de fichiers (Samba membre). |
+| `image.radius` | `…/radius:v0.1.0` | Image du serveur RADIUS ([`SambaRadius`](/fr/reference/radius/)). |
+| `image.ldapProxy` | `…/ldap-proxy:v0.1.0` | Image de la passerelle de fédération ([`SambaFederation` `spec.gateway`](/fr/reference/federation/)). |
+| `image.updateServer` | `…/update-server:v0.1.0` | Image du serveur de mise à jour Windows (MS-WUSP, [`UpdateServer`](/fr/reference/updateserver/)). |
+| `image.updateMirror` | `…/update-mirror:v0.1.0` | Image du miroir amont (MS-WSUSSS, zone Internet, [`UpdateMirror`](/fr/reference/updatemirror/)). |
 | `image.pullPolicy` | `IfNotPresent` | Politique de tirage. |
 | `watchNamespaces` | `[]` **(obligatoire)** | Namespaces gérés par l'opérateur. Il n'a **aucun droit à l'échelle du cluster** ; le chart crée dans chacun un RoleBinding vers son ClusterRole. Le chart refuse une liste vide. |
 | `createNamespaces` | `[]` | Sous-ensemble de `watchNamespaces` que le chart crée lui-même. |

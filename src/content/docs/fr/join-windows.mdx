@@ -11,7 +11,7 @@ Le domaine est durci : NTLM est désactivé (`ntlm auth = disabled`). Les postes
 1. **DNS du poste → le DC.** Le serveur DNS du poste doit être l'adresse du contrôleur de domaine (l'IP `LoadBalancer` du service DC). C'est lui qui publie les enregistrements `SRV` du domaine.
    ```powershell
    Get-NetAdapter | Where-Object Status -eq Up |
-     Set-DnsClientServerAddress -ServerAddresses 192.168.0.202   # IP du DC
+     Set-DnsClientServerAddress -ServerAddresses 192.168.0.210   # IP du DC
    Clear-DnsClientCache
    ```
 2. **Résolution SRV.** Doit renvoyer le DC :
@@ -20,7 +20,7 @@ Le domaine est durci : NTLM est désactivé (`ntlm auth = disabled`). Les postes
    ```
 3. **Horloge synchronisée** (Kerberos tolère ~5 min d'écart). Le DC sert le NTP signé ; vérifier l'écart :
    ```powershell
-   w32tm /stripchart /computer:192.168.0.202 /samples:1 /dataonly
+   w32tm /stripchart /computer:192.168.0.210 /samples:1 /dataonly
    ```
 4. **Un compte autorisé à joindre des machines** (un administrateur du domaine convient).
 

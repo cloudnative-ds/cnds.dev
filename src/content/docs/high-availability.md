@@ -28,12 +28,11 @@ The DC also serves the domain's time (signed MS-SNTP, required by Kerberos). The
 
 ## Networked storage for controller mobility
 
-A **`local-path` volume is bound to its node**: if the node dies, the DC's pod **cannot migrate** — its data is stranded on the dead node. You therefore need **networked storage**, not tied to the node's local disk (via `spec.storage.storageClassName`). Two forms work:
+A **`local-path` volume is bound to its node**: if the node dies, the DC's pod **cannot migrate** — its data is stranded on the dead node. You therefore need **networked storage**, not tied to the node's local disk (via `spec.storage.storageClassName`). Use a **networked block volume** — attached to the node then formatted, so the DC sees an ordinary filesystem (**AWS EBS CSI**, **Ceph RBD**, **Longhorn**…); on node death it **detaches and reattaches** elsewhere. The data is then **not stranded on the dead node**: the pod reschedules elsewhere **with its volume**. A DC writes its own volume alone, so `ReadWriteOnce` is enough.
 
-- a **networked block volume** — attached to the node then formatted, so the DC sees an ordinary filesystem (**AWS EBS CSI**, **Ceph RBD**, **Longhorn**…); on node death it **detaches and reattaches** elsewhere;
-- a **distributed filesystem** mounted directly (**CephFS**, **NFS**…).
-
-Either way, the point is that the data is **not stranded on the dead node**: the pod reschedules elsewhere **with its volume**. A DC writes its own volume alone, so `ReadWriteOnce` is enough.
+:::caution
+Do **not** back a DC (or file-server) volume with a **shared or distributed filesystem** — CephFS, NFS, any `ReadWriteMany` class. Samba's `sam.ldb` / TDB databases rely on `fcntl`/`mmap` locking that these filesystems do not honour reliably, which corrupts the directory. Networked **block** storage only.
+:::
 
 ## Automatic recovery on node loss — remediation
 

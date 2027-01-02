@@ -15,19 +15,25 @@ This guide deploys a single-controller Active Directory domain, verifies that it
 - A Kubernetes cluster ≥ 1.30 and `kubectl` configured.
 - [cert-manager](https://cert-manager.io/docs/installation/) installed: the controller serves LDAPS with a certificate it issues.
 - A LoadBalancer (Cilium, MetalLB, kube-vip…) and its address pool, to give the controller a stable IP.
-- The CNDS images accessible from the cluster. The [installation](/install/) page gives the registry and the digests to use.
+- The CNDS images reachable from the cluster — they are public on `ghcr.io/cloudnative-ds/cnds/*` (see [installation](/install/)).
 
 ## 1. Install the operator
 
-Install the Helm chart and wait for the operator to be ready:
+The domain controller runs as root inside its container (with a small, explicit Linux capability
+set — see the [security model](/security/)), so its namespace must admit it under Pod Security
+Admission. Create the domain namespace and label it `privileged`:
 
 ```bash
-helm upgrade --install cnds charts/cnds \
+kubectl create namespace ad
+kubectl label namespace ad pod-security.kubernetes.io/enforce=privileged
+```
+
+Install the signed Helm chart from GHCR and wait for the operator to be ready:
+
+```bash
+helm install cnds oci://ghcr.io/cloudnative-ds/cnds/cnds --version 0.1.0 \
   -n cnds-system --create-namespace \
-  --set image.operator=ghcr.io/cloudnative-ds/cnds/operator@sha256:… \
-  --set image.dc=ghcr.io/cloudnative-ds/cnds/dc@sha256:… \
-  --set image.fileServer=ghcr.io/cloudnative-ds/cnds/fileserver@sha256:… \
-  --set watchNamespaces='{ad}' --set createNamespaces='{ad}'
+  --set watchNamespaces='{ad}'
 
 kubectl -n cnds-system rollout status deploy/cnds-controller-manager
 ```

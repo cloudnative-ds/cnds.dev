@@ -4,7 +4,7 @@ title: "Join a Windows workstation to the domain"
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-The domain is hardened: NTLM is disabled (`ntlm auth = disabled`). Windows workstations therefore join the domain over Kerberos. The standard join — GUI or `Add-Computer` — works over Kerberos provided you present the administration account in UPN form (`administrateur@corp.example.org`), and not NetBIOS (`CORP\administrateur`).
+The domain is hardened: NTLM is disabled (`ntlm auth = disabled`). Windows workstations therefore join the domain over Kerberos. The standard join — GUI or `Add-Computer` — works over Kerberos provided you present the administration account in UPN form (`Administrator@corp.example.org`), and not NetBIOS (`CORP\Administrator`).
 
 ## Prerequisites
 
@@ -12,7 +12,7 @@ The domain is hardened: NTLM is disabled (`ntlm auth = disabled`). Windows works
 
    ```powershell
    Get-NetAdapter | Where-Object Status -eq Up |
-     Set-DnsClientServerAddress -ServerAddresses 192.168.0.202   # DC IP
+     Set-DnsClientServerAddress -ServerAddresses 192.168.0.210   # DC IP
    Clear-DnsClientCache
    ```
 
@@ -25,7 +25,7 @@ The domain is hardened: NTLM is disabled (`ntlm auth = disabled`). Windows works
 3. **Clock synchronized** (Kerberos tolerates ~5 min of skew). The DC serves signed NTP; check the skew:
 
    ```powershell
-   w32tm /stripchart /computer:192.168.0.202 /samples:1 /dataonly
+   w32tm /stripchart /computer:192.168.0.210 /samples:1 /dataonly
    ```
 
 4. **An account allowed to join machines** (a domain administrator works).
@@ -33,7 +33,7 @@ The domain is hardened: NTLM is disabled (`ntlm auth = disabled`). Windows works
 ## Online join (Kerberos)
 
 :::caution[Credential in UPN form]
-Present the account in the form `administrateur@corp.example.org` (UPN), never `CORP\administrateur` (NetBIOS).
+Present the account in the form `Administrator@corp.example.org` (UPN), never `CORP\Administrator` (NetBIOS).
 :::
 
 A workstation still in a workgroup cannot translate the NetBIOS name `CORP` into the Kerberos realm `CORP.EXAMPLE.ORG`: it does not request a ticket and falls back to NTLM, which the hardened DC refuses (`Authentication failed because NTLM authentication has been disabled`). The UPN provides the realm explicitly: the workstation gets a TGT and authenticates over Kerberos.
@@ -42,7 +42,7 @@ A workstation still in a workgroup cannot translate the NetBIOS name `CORP` into
 <TabItem label="PowerShell">
 
 ```powershell
-$cred = Get-Credential        # enter: administrateur@corp.example.org
+$cred = Get-Credential        # enter: Administrator@corp.example.org
 Add-Computer -DomainName corp.example.org `
              -Credential $cred `
              -Server dc-0.corp.example.org `
@@ -56,7 +56,7 @@ Add-Computer -DomainName corp.example.org `
 
 1. *Settings → System → About → Rename this PC (advanced)* (or `sysdm.cpl`).
 2. *Change… → Member of a domain*: enter `corp.example.org`.
-3. At the credential prompt, enter the account **in UPN form** `administrateur@corp.example.org`.
+3. At the credential prompt, enter the account **in UPN form** `Administrator@corp.example.org`.
 4. Restart.
 
 </TabItem>
@@ -91,12 +91,12 @@ The manual pre-creation is carried out with administrative credentials **over th
 
 - On **Windows**, from an administration workstation:
   ```bat
-  djoin /provision /domain corp.example.org /machine POSTE01 /savefile C:\odj.bin
+  djoin /provision /domain corp.example.org /machine WORKSTATION01 /savefile C:\odj.bin
   ```
-- Or on **Linux**, from a machine with the Samba client tools (`samba-common-bin`) and an admin ticket (`kinit <administrateur>`):
+- Or on **Linux**, from a machine with the Samba client tools (`samba-common-bin`) and an admin ticket (`kinit <Administrator>`):
   ```bash
   net offlinejoin provision domain=corp.example.org \
-      machine_name=POSTE01 savefile=/tmp/odj.bin --use-kerberos=required
+      machine_name=WORKSTATION01 savefile=/tmp/odj.bin --use-kerberos=required
   ```
 
 **2. Apply the blob** on the target workstation (file compatible with `djoin`), then reboot:

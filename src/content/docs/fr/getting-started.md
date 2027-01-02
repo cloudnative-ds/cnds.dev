@@ -15,19 +15,26 @@ Ce guide déploie un domaine Active Directory à un contrôleur, vérifie qu'il 
 - Un cluster Kubernetes ≥ 1.30 et `kubectl` configuré.
 - [cert-manager](https://cert-manager.io/docs/installation/) installé : le contrôleur sert LDAPS avec un certificat qu'il émet.
 - Un LoadBalancer (Cilium, MetalLB, kube-vip…) et son pool d'adresses, pour donner au contrôleur une IP stable.
-- Les images CNDS accessibles depuis le cluster. L'[installation](/fr/install/) indique le registre et les digests à utiliser.
+- Les images CNDS accessibles depuis le cluster — elles sont publiques sur `ghcr.io/cloudnative-ds/cnds/*` (voir l'[installation](/fr/install/)).
 
 ## 1. Installer l'opérateur
 
-Installez le chart Helm et attendez que l'opérateur soit prêt :
+Le contrôleur de domaine tourne en root dans son conteneur (avec un petit jeu explicite de
+capabilities Linux — voir le [modèle de sécurité](/fr/security/)), son namespace doit donc
+l'admettre au titre du Pod Security Admission. Créez le namespace du domaine et labellisez-le
+`privileged` :
 
 ```bash
-helm upgrade --install cnds charts/cnds \
+kubectl create namespace ad
+kubectl label namespace ad pod-security.kubernetes.io/enforce=privileged
+```
+
+Installez le chart Helm signé depuis GHCR et attendez que l'opérateur soit prêt :
+
+```bash
+helm install cnds oci://ghcr.io/cloudnative-ds/cnds/cnds --version 0.1.0 \
   -n cnds-system --create-namespace \
-  --set image.operator=ghcr.io/cloudnative-ds/cnds/operator@sha256:… \
-  --set image.dc=ghcr.io/cloudnative-ds/cnds/dc@sha256:… \
-  --set image.fileServer=ghcr.io/cloudnative-ds/cnds/fileserver@sha256:… \
-  --set watchNamespaces='{ad}' --set createNamespaces='{ad}'
+  --set watchNamespaces='{ad}'
 
 kubectl -n cnds-system rollout status deploy/cnds-controller-manager
 ```

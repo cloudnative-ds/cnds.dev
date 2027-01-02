@@ -57,6 +57,41 @@ Tant que vous utilisez la **sauvegarde**, la **restauration** ou un domaine **De
 
 Avec `reclaimPolicy: Retain`, conservez aussi ce mot de passe hors du cluster : c'est lui qui donne accès au volume conservé.
 
+## Profil de durcissement (`spec.security.profile`)
+
+Un domaine est livré en **`Hardened`** par défaut. Le profil est un jeu fixe de paramètres Samba
+`[global]` que l'opérateur applique au DC (et, sans les lignes LDAP/NTLM, aux serveurs membres) —
+c'est le « profil durci » vers lequel pointe le guide de [démarrage](/fr/getting-started/).
+
+| Paramètre | Hardened | Effet |
+| --- | --- | --- |
+| `ntlm auth` | `disabled` | Pas de NTLM (v1/v2) — Kerberos uniquement. |
+| `server min protocol` | `SMB3_11` | Pas de SMB1/SMB2 ; plancher SMB 3.1.1. |
+| `server signing` / `server smb encrypt` | `mandatory` / `required` | Signature et chiffrement SMB imposés. |
+| `disable netbios` + `smb ports` | `yes` + `445` | Pas de NetBIOS, pas de port 139. |
+| `ldap server require strong auth` | `yes` | Simple bind LDAP **autorisé en LDAPS**, refusé en clair. |
+| `restrict anonymous` | `2` | Pas d'énumération anonyme. |
+| `kerberos encryption types` | `strong` | AES seulement ; RC4/DES refusés. |
+
+**Ce que Hardened casse** — tout ce qui dépend de NTLM ou du SMB hérité :
+
+- les services qui s'authentifient en **NTLM** plutôt qu'en Kerberos : connexion par **adresse IP ou
+  nom NetBIOS nu** (pas de SPN → repli NTLM), vieilles applis métier câblées NTLM, certaines
+  **imprimantes / MFP** réseau, et **Windows antérieur à 2008** ;
+- les clients **SMB1 / CIFS**, et tout ce qui ne peut pas signer et chiffrer SMB3 ;
+- les simple binds **LDAP en clair** (port 389 sans TLS).
+
+Ce qui n'est **pas** cassé, contrairement à une crainte répandue : le **simple bind LDAP en LDAPS
+est autorisé** (`ldap server require strong auth = yes` ne rejette que les binds SASL sans channel
+binding et les binds en clair — une appli qui bind en LDAPS continue de marcher) ; le logon Kerberos
+et la [jonction Windows](/fr/join-windows/) (compte en forme UPN) ; et tout service géré par CNDS.
+
+Posez **`spec.security.profile: Compatible`** pour lever ces réglages quand un client hérité ne
+vous laisse pas le choix — il réactive NTLM, le SMB ancien et NetBIOS. C'est un affaiblissement
+délibéré : l'opérateur lève alors une condition **`SecurityProfileWeakened`** pour garder le
+compromis visible dans le `status`. Préférez corriger le client (FQDN au lieu d'IP, Kerberos, SMB3)
+plutôt qu'affaiblir tout le domaine.
+
 ## Pod Security Admission et OpenShift
 
 Les pods d'infrastructure de CNDS n'utilisent **aucun conteneur privilégié**, **aucun namespace hôte** (`hostNetwork`, `hostPID`, `hostIPC`) et **aucun volume de type `hostPath`**. En revanche, Samba a besoin de tourner en **root** dans son conteneur avec un jeu **restreint et explicite** de capabilities Linux — `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`, `NET_BIND_SERVICE`, `KILL` — pour gérer la propriété des fichiers et l'impersonation SMB. Toutes les autres capabilities sont systématiquement retirées (`drop: ALL`), `allowPrivilegeEscalation` est à `false` et le profil seccomp est `RuntimeDefault`.

@@ -30,6 +30,7 @@ export const t = {
     clients: 'postes Windows et Linux', shares: 'partages SMB', gpo: 'GPO et préférences', odj: 'jointure hors ligne',
     online: 'jointure Kerberos', idp: 'vers un IdP', isolated: 'Zone isolée, air-gap', exposed: 'Zone exposée',
     registry: 'artefacts signés', verified: 'signatures vérifiées', ring: 'par anneau',
+    declarative: 'ressources déclaratives (CRD)', branchClients: 'postes de l’agence',
   },
   proof: {
     title: 'Le même rôle, sept fois moins de mémoire.',
